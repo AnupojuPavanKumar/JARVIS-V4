@@ -14,14 +14,6 @@ const _url = require('url');
 
 // IPC sender validation is installed later (lines ~95) after mainWindow is known.
 
-// Pin the Windows AppUserModelId before any notification or login-item call.
-// Electron's getLoginItemSettings() compares the Run registry value against
-// this id; a custom `name` passed to setLoginItemSettings() is invisible to
-// that readback and made the background-presence toggle snap back off.
-if (process.platform === 'win32') {
-  app.setAppUserModelId('JARVIS');
-}
-
 // LOW-02 fix: --expose_gc removed (was leaking V8 internals to renderer context)
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048');
 // Fix "GPU Cache Creation failed" — point disk cache to a writable user-data dir
@@ -61,6 +53,7 @@ const { createAuditRedactor } = require('./backend/security/audit-redaction');
 const { createIpcGuard } = require('./backend/security/ipc-guard');
 const { createProjectRegistry } = require('./backend/security/project-registry');
 const { attachRendererSessionGuards } = require('./backend/security/renderer-guards');
+const { createPlatform } = require('./platform');
 
 // Keep the existing development data directory when running the packaged
 // JARVIS.exe. Electron would otherwise switch from `jarvis-ai-os` to a
@@ -74,6 +67,23 @@ if (process.env.JARVIS_TEST_MODE !== '1' && !app.commandLine.hasSwitch('user-dat
     console.error('[MAIN] Could not pin the JARVIS user data directory:', error.message);
   }
 }
+
+// The platform adapter is the only place the main process asks which OS it is
+// running on. Everything else uses capabilities and adapter methods.
+const platform = createPlatform({
+  app,
+  process,
+  os,
+  safeStorage,
+  shell,
+  Notification,
+});
+
+// Pin the Windows AppUserModelId before any notification or login-item call.
+// Electron's getLoginItemSettings() compares the Run registry value against
+// this id; a custom `name` passed to setLoginItemSettings() is invisible to
+// that readback and made the background-presence toggle snap back off.
+platform.desktop.setAppId('JARVIS');
 
 // ─── State ───────────────────────────────────────────────────────
 let mainWindow = null;
