@@ -30,6 +30,7 @@ const AUDIT_SCOPED_CAPABILITIES = Object.freeze([
 module.exports = function registerSecurityController({
   ipcMain,
   app,
+  paths = null,
   dialog = null,
   mainWindowProvider = () => null,
   secAudit,
@@ -39,10 +40,13 @@ module.exports = function registerSecurityController({
   pinRateLimiter = null,
   auditStatus = null,
 }) {
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
   const state = sessionState;
   const capabilities = capabilityStore || createCapabilityStore({ audit: secAudit });
   const rateLimiter = pinRateLimiter || createPinRateLimiter({
-    userDataPath: app.getPath('userData'),
+    userDataPath,
   });
   const currentState = () => (typeof state?.state === 'string' ? state.state : null);
   const unlockAfterCredential = reason => {
@@ -72,8 +76,8 @@ module.exports = function registerSecurityController({
   // ─── Main-owned capability broker ────────────────────────────────
   // sec-config.json is legacy input only. It is never copied into live policy
   // and it can never enable terminal or screen capture by itself.
-  const secConfigFile = () => path.join(app.getPath('userData'), 'sec-config.json');
-  const securityPreferencesFile = () => path.join(app.getPath('userData'), 'security-preferences.json');
+  const secConfigFile = () => path.join(userDataPath, 'sec-config.json');
+  const securityPreferencesFile = () => path.join(userDataPath, 'security-preferences.json');
   const LEGACY_NOTICE_KEY = 'legacyCapabilityNoticeAcknowledged';
 
   const auditStatusView = () => {
@@ -350,7 +354,7 @@ module.exports = function registerSecurityController({
 
   ipcMain.handle('auth-load', async () => {
     try {
-      const auth = await readAuth(app.getPath('userData'));
+      const auth = await readAuth(userDataPath);
       const payload = {
         ok: auth.ok === true,
         state: currentState(),
@@ -388,7 +392,7 @@ module.exports = function registerSecurityController({
       return { ok: false, error: 'PIN setup is only available during first-run setup' };
     }
     try {
-      const auth = await readAuth(app.getPath('userData'));
+      const auth = await readAuth(userDataPath);
       if (!auth.ok) {
         return { ok: false, error: 'Auth file is corrupt. Local recovery is required.', recoveryRequired: true };
       }
@@ -399,7 +403,7 @@ module.exports = function registerSecurityController({
       if (typeof pin !== 'string' || !PIN_RE.test(pin)) {
         return { ok: false, error: 'PIN must be exactly 4 digits' };
       }
-      const written = await writePin(app.getPath('userData'), pin);
+      const written = await writePin(userDataPath, pin);
       if (!written.ok) {
         secAudit('AUTH_SETUP_PIN', written.error, 'FAIL');
         return { ok: false, error: written.error || 'Could not save PIN' };
@@ -424,13 +428,13 @@ module.exports = function registerSecurityController({
       return { ok: false, error: 'Skipping the PIN is only available during first-run setup' };
     }
     try {
-      const auth = await readAuth(app.getPath('userData'));
+      const auth = await readAuth(userDataPath);
       if (!auth.ok || auth.status !== AUTH_STATUS.MISSING || auth.exists) {
         return { ok: false, error: 'A credential already exists; the PIN cannot be skipped' };
       }
 
       let faceStatus = null;
-      const faceProfilePath = path.join(app.getPath('userData'), FACE_PROFILE_FILE);
+      const faceProfilePath = path.join(userDataPath, FACE_PROFILE_FILE);
       if (faceStore && typeof faceStore.getStatus === 'function') {
         faceStatus = await faceStore.getStatus();
         const unreadableProfile = faceStatus && faceStatus.available === false && fs.existsSync(faceProfilePath);
@@ -459,7 +463,7 @@ module.exports = function registerSecurityController({
         return { ok: false, error: 'PIN skip cancelled' };
       }
 
-      const written = await writeSkipPin(app.getPath('userData'));
+      const written = await writeSkipPin(userDataPath);
       if (!written.ok) {
         secAudit('AUTH_SKIP', written.error, 'FAIL');
         return { ok: false, error: written.error || 'Could not save skip choice' };
@@ -484,7 +488,7 @@ module.exports = function registerSecurityController({
       const limit = await rateLimiter.check();
       if (!limit.allowed) return rateLimitResponse(limit);
 
-      const auth = await readAuth(app.getPath('userData'));
+      const auth = await readAuth(userDataPath);
       if (!auth.ok || auth.status !== AUTH_STATUS.USABLE_PIN) {
         enterError('No usable PIN record while locked');
         secAudit('AUTH_VERIFY', auth.error || auth.status, 'FAIL_CLOSED');
@@ -499,7 +503,7 @@ module.exports = function registerSecurityController({
         return { ok: false, error: 'Invalid PIN format' };
       }
 
-      const result = await verifyPin(app.getPath('userData'), pin);
+      const result = await verifyPin(userDataPath, pin);
       if (!result.ok) {
         const recorded = await rateLimiter.recordFailure();
         secAudit('AUTH_VERIFY', '***', 'FAIL');
@@ -532,7 +536,7 @@ module.exports = function registerSecurityController({
       const limit = await rateLimiter.check();
       if (!limit.allowed) return rateLimitResponse(limit);
 
-      const auth = await readAuth(app.getPath('userData'));
+      const auth = await readAuth(userDataPath);
       if (!auth.ok || auth.status !== AUTH_STATUS.USABLE_PIN) {
         enterError('No usable PIN record while changing PIN');
         return { ok: false, error: 'No usable PIN is available. Local recovery is required.', recoveryRequired: true };
@@ -546,7 +550,7 @@ module.exports = function registerSecurityController({
         return { ok: false, error: 'New PIN must be exactly 4 digits' };
       }
 
-      const verified = await verifyPin(app.getPath('userData'), currentPin);
+      const verified = await verifyPin(userDataPath, currentPin);
       if (!verified.ok) {
         const recorded = await rateLimiter.recordFailure();
         secAudit('AUTH_CHANGE_PIN', '***', 'FAIL');
@@ -557,7 +561,7 @@ module.exports = function registerSecurityController({
         };
       }
 
-      const written = await writePin(app.getPath('userData'), newPin);
+      const written = await writePin(userDataPath, newPin);
       if (!written.ok) {
         secAudit('AUTH_CHANGE_PIN', written.error, 'FAIL');
         return { ok: false, error: written.error || 'Could not save new PIN' };
@@ -605,10 +609,10 @@ module.exports = function registerSecurityController({
         faceRemoved = true;
       }
       if (!faceRemoved) {
-        await fs.promises.rm(path.join(app.getPath('userData'), FACE_PROFILE_FILE), { force: true });
+        await fs.promises.rm(path.join(userDataPath, FACE_PROFILE_FILE), { force: true });
       }
 
-      const reset = await resetAuth(app.getPath('userData'));
+      const reset = await resetAuth(userDataPath);
       if (!reset.ok) throw new Error(reset.error || 'Could not reset auth store');
       try { await rateLimiter.clear(); } catch { /* the auth reset already removed the rate file */ }
 

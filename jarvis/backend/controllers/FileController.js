@@ -55,6 +55,7 @@ function isProbablyText(buffer) {
 module.exports = function registerFileController({
   ipcMain,
   app,
+  paths = null,
   mainWindowProvider,
   secAudit,
   projectRegistry,
@@ -63,6 +64,9 @@ module.exports = function registerFileController({
   if (!projectRegistry || typeof projectRegistry.resolve !== 'function') {
     throw new TypeError('projectRegistry is required');
   }
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
 
   const dialogHost = () => {
     const win = typeof mainWindowProvider === 'function' ? mainWindowProvider() : null;
@@ -92,7 +96,7 @@ module.exports = function registerFileController({
       if (typeof content !== 'string') return { ok: false, error: 'Log content must be a string' };
       const bytes = Buffer.from(content, 'utf8');
       if (bytes.length > MAX_RENDERER_LOG_BYTES) return { ok: false, error: 'Log content is too large' };
-      const logPath = path.join(app.getPath('userData'), 'renderer_errors.log');
+      const logPath = path.join(userDataPath, 'renderer_errors.log');
       await fs.promises.appendFile(logPath, bytes);
       return { ok: true };
     } catch (error) {

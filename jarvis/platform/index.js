@@ -29,6 +29,16 @@ function detectPlatformId(processHandle, osHandle) {
   return UNKNOWN_PLATFORM_ID;
 }
 
+function readHome(osHandle) {
+  if (!osHandle || typeof osHandle.homedir !== 'function') return '';
+  try {
+    const value = osHandle.homedir();
+    return typeof value === 'string' ? value : '';
+  } catch (_) {
+    return '';
+  }
+}
+
 /**
  * Build the platform adapter for the current runtime.
  *
@@ -71,6 +81,7 @@ function createPlatform({
     id,
     rawId,
     app,
+    home: readHome(osHandle),
     reason: `No platform adapter is implemented for "${rawId}". JARVIS remains local-only on this platform until its adapter lands.`,
   }));
 }

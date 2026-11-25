@@ -79,6 +79,54 @@ test('platform factory: linux fails closed until its adapter lands', () => {
   assert.equal(platform.capabilities.shell, false);
 });
 
+test('platform factory: an unsupported platform still exposes safe path values', () => {
+  const appFixture = createFakeApp();
+  const home = path.join('C:', 'Users', 'Test');
+  const platform = createPlatform({
+    app: appFixture.app,
+    process: { platform: 'darwin' },
+    os: { platform: () => 'darwin', homedir: () => home },
+  });
+
+  assert.equal(platform.paths.userData, appFixture.app.getPath('userData'));
+  assert.equal(platform.paths.cache, path.join(appFixture.app.getPath('userData'), 'cache'));
+  assert.equal(platform.paths.logs, path.join(appFixture.app.getPath('userData'), 'logs'));
+  assert.equal(platform.paths.temp, appFixture.app.getPath('temp'));
+  assert.equal(platform.paths.home, home);
+  assert.equal(platform.paths.downloads, appFixture.app.getPath('downloads'));
+  assert.equal(platform.paths.documents, appFixture.app.getPath('documents'));
+});
+
+test('platform factory: POSIX path values pass through unchanged', () => {
+  for (const id of ['darwin', 'linux']) {
+    const appFixture = createFakeApp({
+      userData: '/Users/Test/Library/Application Support/jarvis-ai-os',
+      temp: '/tmp',
+      downloads: '/Users/Test/Downloads',
+      documents: '/Users/Test/Documents',
+    });
+    const platform = createPlatform({
+      app: appFixture.app,
+      process: { platform: id },
+      os: { platform: () => id, homedir: () => '/Users/Test' },
+    });
+
+    assert.equal(platform.paths.userData, '/Users/Test/Library/Application Support/jarvis-ai-os');
+    assert.equal(platform.paths.temp, '/tmp');
+    assert.equal(platform.paths.home, '/Users/Test');
+    assert.equal(platform.paths.downloads, '/Users/Test/Downloads');
+    assert.equal(platform.paths.documents, '/Users/Test/Documents');
+    assert.equal(
+      platform.paths.cache,
+      path.join('/Users/Test/Library/Application Support/jarvis-ai-os', 'cache')
+    );
+    assert.equal(
+      platform.paths.logs,
+      path.join('/Users/Test/Library/Application Support/jarvis-ai-os', 'logs')
+    );
+  }
+});
+
 test('platform factory: an unknown OS is labeled unknown and fails closed', () => {
   const platform = createPlatform({
     process: { platform: 'aix' },

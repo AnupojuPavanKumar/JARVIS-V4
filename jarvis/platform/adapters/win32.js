@@ -391,12 +391,19 @@ function createWin32Platform({
 
   const userDataPath = readAppPath(app, 'userData');
   const tempPath = readAppPath(app, 'temp');
+  const homePath = osHandle.homedir();
+  if (typeof homePath !== 'string' || homePath.length === 0) {
+    throw new Error('The win32 platform adapter requires a home directory');
+  }
 
   const paths = Object.freeze({
     userData: userDataPath,
-    cache: path.join(osHandle.homedir(), '.jarvis-cache'),
+    cache: path.join(userDataPath, 'cache'),
     logs: path.join(userDataPath, 'logs'),
     temp: tempPath,
+    home: homePath,
+    downloads: readAppPath(app, 'downloads'),
+    documents: readAppPath(app, 'documents'),
   });
 
   function hasSafeStorage() {

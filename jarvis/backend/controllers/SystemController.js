@@ -130,6 +130,7 @@ function checkOllamaRunning() {
 module.exports = function registerSystemController({
   ipcMain,
   app,
+  paths = null,
   mainWindowProvider,
   secAudit,
   secCheckRate,
@@ -139,6 +140,9 @@ module.exports = function registerSystemController({
   externalShell = shell,
   projectRegistry = null,
 }) {
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
   const sessionIsPrivileged = () => !!sessionState && sessionState.canUsePrivileges === true;
   const terminalGranted = () => sessionIsPrivileged()
     && !!capabilityStore
@@ -172,7 +176,7 @@ module.exports = function registerSystemController({
     }
   }
 
-  ipcMain.handle('get-user-data-path', () => app.getPath('userData'));
+  ipcMain.handle('get-user-data-path', () => userDataPath);
   
   ipcMain.handle('get-runtime-stats', async () => {
     const procMem = process.memoryUsage();
@@ -184,7 +188,7 @@ module.exports = function registerSystemController({
 
     let session_count = 0;
     try {
-      const histDir = path.join(app.getPath('userData'), 'history');
+      const histDir = path.join(userDataPath, 'history');
       if (fs.existsSync(histDir)) {
         session_count = fs.readdirSync(histDir).filter(f => f.endsWith('.json')).length;
       }
@@ -234,7 +238,7 @@ module.exports = function registerSystemController({
   }
 
   function workspaceDirectory() {
-    const workspace = path.join(app.getPath('userData'), 'workspace');
+    const workspace = path.join(userDataPath, 'workspace');
     fs.mkdirSync(workspace, { recursive: true });
     const real = fs.realpathSync.native(workspace);
     if (!fs.statSync(real).isDirectory()) throw new Error('App workspace is not a directory');
@@ -528,7 +532,7 @@ module.exports = function registerSystemController({
     totalMem: os.totalmem(),
     freeMem: os.freemem(),
     appVersion: app.getVersion(),
-    userDataPath: app.getPath('userData'),
+    userDataPath,
     electronVer: process.versions.electron,
     nodejsVer: process.versions.node,
   }));

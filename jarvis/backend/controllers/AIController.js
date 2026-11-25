@@ -11,11 +11,18 @@ const { WHISPER_ASSET_MANIFEST } = require('../voice/whisper-assets-manifest');
 module.exports = function registerAIController({
   ipcMain,
   app,
+  paths = null,
   mainWindowProvider,
   secAudit,
   secCheckRate,
   voicePolicy,
 }) {
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
+  const tempPath = paths && typeof paths.temp === 'string' && paths.temp
+    ? paths.temp
+    : app.getPath('temp');
   
   // ─── Web Search / DuckDuckGo ────────────────────────────────────────────────────
   // Issue 5 fix: replaced exec()+shell string with spawnShellCommand().
@@ -269,7 +276,7 @@ module.exports = function registerAIController({
           return resolve({ ok: false, error: 'Piper binary or model not found' });
         }
         const seqId = String(++__piperSeq);
-        const tmpFile = path.join(app.getPath('temp'), `piper_${seqId}.wav`);
+        const tmpFile = path.join(tempPath, `piper_${seqId}.wav`);
         
         const timeoutId = setTimeout(() => {
           if (piperCallbacks[seqId]) {
@@ -320,7 +327,7 @@ module.exports = function registerAIController({
     ? createTranscriptionService({
       voicePolicy,
       queueTranscription: whisperSidecar.transcribe,
-      audioDirProvider: () => path.join(app.getPath('userData'), 'audio-cache'),
+      audioDirProvider: () => path.join(userDataPath, 'audio-cache'),
       audit: secAudit,
     })
     : null;

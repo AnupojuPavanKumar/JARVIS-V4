@@ -107,7 +107,7 @@ test('P0-2 auth UI: corrupt auth state is visible and recovery stays native-conf
   assert.match(source, /document\.querySelectorAll\("\.keypad-btn"\)\.forEach\(b\s*=>\s*\{\s*b\.disabled\s*=\s*!0;?\s*\}\)/);
   assert.match(controller, /'auth-recover-reset'/);
   assert.match(controller, /showAuthConfirmation/);
-  assert.match(controller, /resetAuth\(app\.getPath\('userData'\)\)/);
+  assert.match(controller, /resetAuth\(userDataPath\)/);
   assert.match(controller, /faceStore\.remove/);
   assert.match(controller, /markSetup\('local lock recovery completed'\)/);
   assert.doesNotMatch(controller, /auth-save|_pinAttempts/);

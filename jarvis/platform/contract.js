@@ -33,7 +33,15 @@ const CAPABILITY_NAMES = Object.freeze([
   'faceUnlock',
 ]);
 
-const PATH_NAMES = Object.freeze(['userData', 'cache', 'logs', 'temp']);
+const PATH_NAMES = Object.freeze([
+  'userData',
+  'cache',
+  'logs',
+  'temp',
+  'home',
+  'downloads',
+  'documents',
+]);
 
 /**
  * Build a complete capability object. Every known capability defaults to

@@ -5,10 +5,13 @@ const { validateArgs, AgentTaskStore, authorize } = require('../../agent-policy'
 const { filterSkillsByScriptHash } = require('../../core/skills/manifest');
 const { unpackedPath } = require('../asar-paths');
 
-module.exports = function registerKnowledgeController({ ipcMain, app, secAudit, secCheckRate }) {
+module.exports = function registerKnowledgeController({ ipcMain, app, paths = null, secAudit, secCheckRate }) {
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
   
   // ─── Snippets Persistence ────────────────────────────────────────
-  const snippetsFile = () => path.join(app.getPath('userData'), 'snippets.json');
+  const snippetsFile = () => path.join(userDataPath, 'snippets.json');
   
   ipcMain.handle('snippets-load', async () => {
     try {
@@ -23,7 +26,7 @@ module.exports = function registerKnowledgeController({ ipcMain, app, secAudit, 
   });
   
   // ─── Prompts Library Persistence ────────────────────────────────
-  const promptsFile = () => path.join(app.getPath('userData'), 'prompts.json');
+  const promptsFile = () => path.join(userDataPath, 'prompts.json');
   ipcMain.handle('prompts-load', async () => {
     try {
       const fp = promptsFile();
@@ -37,7 +40,7 @@ module.exports = function registerKnowledgeController({ ipcMain, app, secAudit, 
   });
   
   // ─── Notes Scratchpad Persistence ───────────────────────────────
-  const notesFile = () => path.join(app.getPath('userData'), 'notes.md');
+  const notesFile = () => path.join(userDataPath, 'notes.md');
   ipcMain.handle('notes-load', async () => {
     try {
       const fp = notesFile();

@@ -16,8 +16,6 @@ const _url = require('url');
 
 // LOW-02 fix: --expose_gc removed (was leaking V8 internals to renderer context)
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048');
-// Fix "GPU Cache Creation failed" — point disk cache to a writable user-data dir
-app.commandLine.appendSwitch('disk-cache-dir', require('path').join(require('os').homedir(), '.jarvis-cache'));
 // Force high performance dedicated GPU instead of integrated graphics
 app.commandLine.appendSwitch('force_high_performance_gpu');
 // Fix GPU shader cache crashes on some Windows NVIDIA drivers
@@ -26,7 +24,6 @@ app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 const path = require('path');
 const fs = require('fs');
 const { exec, spawn, execSync } = require('child_process');
-const os = require('os');
 const http = require('http');
 const https = require('https');
 const JarvisMemory = require('./memory');
@@ -73,17 +70,22 @@ if (process.env.JARVIS_TEST_MODE !== '1' && !app.commandLine.hasSwitch('user-dat
 const platform = createPlatform({
   app,
   process,
-  os,
   safeStorage,
   shell,
   Notification,
 });
 
-// Pin the Windows AppUserModelId before any notification or login-item call.
-// Electron's getLoginItemSettings() compares the Run registry value against
-// this id; a custom `name` passed to setLoginItemSettings() is invisible to
-// that readback and made the background-presence toggle snap back off.
+// Pin the app user-model id before any notification or login-item call. On
+// Windows, Electron's getLoginItemSettings() compares the Run registry value
+// against this id; a custom `name` passed to setLoginItemSettings() is invisible
+// to that readback and made the background-presence toggle snap back off.
 platform.desktop.setAppId('JARVIS');
+
+// Point the Chromium disk cache at the adapter's per-user cache directory.
+// The app name and profile layout stay out of this file.
+if (platform.paths.cache) {
+  app.commandLine.appendSwitch('disk-cache-dir', platform.paths.cache);
+}
 
 // ─── State ───────────────────────────────────────────────────────
 let mainWindow = null;
@@ -144,14 +146,10 @@ const AUDIT_FAIL_CLOSED_CAPABILITIES = Object.freeze([
   'export-save',
 ]);
 
-const auditUserDataPath = (() => {
-  try { return app.getPath('userData'); } catch (_) {
-    return path.join(os.homedir(), 'AppData', 'Roaming', 'jarvis-ai-os');
-  }
-})();
+const auditUserDataPath = platform.paths.userData;
 
 const auditRedactor = createAuditRedactor({
-  homeDir: os.homedir(),
+  homeDir: platform.paths.home,
   userDataPath: auditUserDataPath,
 });
 
@@ -729,7 +727,7 @@ ipcMain.on('agent-approval-notify', (_event, payload = {}) => {
 if (singleInstanceLock) {
 app.whenReady().then(async () => {
   // Ensure history directory exists
-  const histDir = path.join(app.getPath('userData'), 'history');
+  const histDir = path.join(platform.paths.userData, 'history');
   fs.mkdirSync(histDir, { recursive: true });
 
   // Start the durable audit log before any controller can grant a sensitive
@@ -758,7 +756,7 @@ app.whenReady().then(async () => {
   // main. The renderer can never supply a lock-screen flag or its own duration.
   try {
     voicePolicy = createVoicePolicy({
-      baseDir: app.getPath('userData'),
+      baseDir: platform.paths.userData,
       audit: secAudit,
       getSessionLocked: () => !!(sessionState && sessionState.locked),
       isWindowVisible: () => !!(
@@ -780,7 +778,7 @@ app.whenReady().then(async () => {
       app,
       powerMonitor,
       mainWindowProvider: () => mainWindow,
-      configPath: path.join(app.getPath('userData'), 'ambient-config.json'),
+      configPath: path.join(platform.paths.userData, 'ambient-config.json'),
       audit: secAudit,
       logger: console,
       platform: process.platform,
@@ -794,8 +792,8 @@ app.whenReady().then(async () => {
 
   // Initialize conversation history and the one unified memory-record store.
   try {
-    JarvisMemory.init(app.getPath('userData'));
-    memoryStore = new MemoryStore({ baseDir: app.getPath('userData') });
+    JarvisMemory.init(platform.paths.userData);
+    memoryStore = new MemoryStore({ baseDir: platform.paths.userData });
     await memoryStore.init();
     console.log('[MAIN] JARVIS unified memory initialized successfully.');
   } catch (err) {
@@ -808,6 +806,7 @@ app.whenReady().then(async () => {
   try {
     faceProfileStore = new FaceProfileStore({
       app,
+      baseDir: platform.paths.userData,
       safeStorage,
       audit: secAudit,
       logger: console,
@@ -827,7 +826,7 @@ app.whenReady().then(async () => {
     secAudit('FACE_MODEL_INIT', error.message, 'ERROR');
   }
   try {
-    const auth = await getAuthStatus(app.getPath('userData'));
+    const auth = await getAuthStatus(platform.paths.userData);
     const face = faceProfileStore ? await faceProfileStore.getStatus() : { enrolled: false };
     sessionState.initialize({
       auth,
@@ -854,7 +853,7 @@ app.whenReady().then(async () => {
 
   let appConfig = { embeddingModel: 'all-minilm', textModel: 'llama3.1:8b' };
   try {
-    const fp = path.join(app.getPath('userData'), 'app-config.json');
+    const fp = path.join(platform.paths.userData, 'app-config.json');
     if (fs.existsSync(fp)) {
       const cfg = JSON.parse(fs.readFileSync(fp, 'utf8'));
       if (cfg.embeddingModel) appConfig.embeddingModel = cfg.embeddingModel;
@@ -990,7 +989,7 @@ async function registerControllersAndScheduler() {
       BrowserWindow,
       session,
       app,
-      artifactsDir: path.join(app.getPath('userData'), 'browser-artifacts'),
+      artifactsDir: path.join(platform.paths.userData, 'browser-artifacts'),
       allowedOrigins: parseAllowedOrigins(process.env.JARVIS_BROWSER_ALLOWED_ORIGINS),
       audit: secAudit,
     });
@@ -1000,14 +999,14 @@ async function registerControllersAndScheduler() {
   // FixtureProvider without changing the tool schema, scope checks, or approvals.
   if (process.env.JARVIS_INTEGRATIONS_ENABLED !== '0') {
     try {
-      const integrationBase = path.join(app.getPath('userData'), 'integrations');
+      const integrationBase = path.join(platform.paths.userData, 'integrations');
       const integrationStore = new IntegrationStore({ baseDir: integrationBase });
       await integrationStore.init();
       let integrationVault = null;
       try {
         integrationVault = createSafeStorageVault({
           safeStorage,
-          filePath: path.join(app.getPath('userData'), 'integration-secrets.json'),
+          filePath: path.join(platform.paths.userData, 'integration-secrets.json'),
         });
         await integrationVault.init();
       } catch (error) {
@@ -1032,7 +1031,7 @@ async function registerControllersAndScheduler() {
   if (process.env.JARVIS_DOCUMENTS_ENABLED !== '0') {
     try {
       documentIndex = new DocumentIndex({
-        baseDir: path.join(app.getPath('userData'), 'documents'),
+        baseDir: path.join(platform.paths.userData, 'documents'),
       });
       await documentIndex.init();
     } catch (error) {
@@ -1051,6 +1050,7 @@ async function registerControllersAndScheduler() {
   const aiController = registerAIController({
     ipcMain,
     app,
+    paths: platform.paths,
     mainWindowProvider,
     secAudit,
     secCheckRate,
@@ -1069,7 +1069,7 @@ async function registerControllersAndScheduler() {
     secAudit('VOICE_CONTROLLER_INIT', 'voice policy unavailable', 'ERROR');
   }
   const agentControllerApi = registerAgentController({
-    ipcMain, app, mainWindowProvider, secAudit, secCheckRate,
+    ipcMain, app, paths: platform.paths, mainWindowProvider, secAudit, secCheckRate,
     onAgentEvent: handleAgentEvent,
     browserDriver,
     integrationService,
@@ -1082,7 +1082,7 @@ async function registerControllersAndScheduler() {
   // sends a renderer trigger: the browser window may be hidden, destroyed, or
   // not yet created while a scheduled task runs.
   scheduler = new Scheduler({
-    baseDir: app.getPath('userData'),
+    baseDir: platform.paths.userData,
     startTask: async job => {
       if (process.env.JARVIS_DURABLE_AGENT === '0') {
         return { ok: false, error: 'Durable agent is disabled (JARVIS_DURABLE_AGENT=0)' };
@@ -1100,11 +1100,12 @@ async function registerControllersAndScheduler() {
   registerFileController({
     ipcMain,
     app,
+    paths: platform.paths,
     mainWindowProvider,
     secAudit,
     projectRegistry,
   });
-  registerKnowledgeController({ ipcMain, app, secAudit, secCheckRate });
+  registerKnowledgeController({ ipcMain, app, paths: platform.paths, secAudit, secCheckRate });
   registerMemoryController({
     ipcMain,
     app,
@@ -1116,6 +1117,7 @@ async function registerControllersAndScheduler() {
   registerSecurityController({
     ipcMain,
     app,
+    paths: platform.paths,
     dialog,
     mainWindowProvider,
     secAudit,
@@ -1127,6 +1129,7 @@ async function registerControllersAndScheduler() {
   faceController = registerFaceController({
     ipcMain,
     app,
+    paths: platform.paths,
     faceStore: faceProfileStore,
     faceModelServer,
     sessionState,
@@ -1142,6 +1145,7 @@ async function registerControllersAndScheduler() {
   registerSystemController({
     ipcMain,
     app,
+    paths: platform.paths,
     mainWindowProvider,
     secAudit,
     secCheckRate,

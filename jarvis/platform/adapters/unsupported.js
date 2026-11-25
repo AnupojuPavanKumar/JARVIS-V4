@@ -1,6 +1,7 @@
 'use strict';
 
 const { UNKNOWN_PLATFORM_ID, createCapabilities } = require('../contract');
+const path = require('node:path');
 
 /**
  * Fail-closed adapter for an OS that has no implementation yet.
@@ -13,6 +14,7 @@ function createUnsupportedPlatform({
   id = UNKNOWN_PLATFORM_ID,
   rawId = id,
   app = null,
+  home = '',
   reason = '',
 } = {}) {
   const platformId = id === UNKNOWN_PLATFORM_ID ? UNKNOWN_PLATFORM_ID : id;
@@ -28,16 +30,21 @@ function createUnsupportedPlatform({
     }
   }
 
+  const userDataPath = readPath('userData');
+
   return Object.freeze({
     id: platformId,
     supported: false,
     reason: detail,
     capabilities: createCapabilities({}),
     paths: Object.freeze({
-      userData: readPath('userData'),
-      cache: '',
-      logs: '',
+      userData: userDataPath,
+      cache: userDataPath ? path.join(userDataPath, 'cache') : '',
+      logs: userDataPath ? path.join(userDataPath, 'logs') : '',
       temp: readPath('temp'),
+      home: typeof home === 'string' ? home : '',
+      downloads: readPath('downloads'),
+      documents: readPath('documents'),
     }),
     shell: Object.freeze({
       kind: 'sh',

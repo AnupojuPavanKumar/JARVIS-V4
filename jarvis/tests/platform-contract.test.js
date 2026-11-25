@@ -65,17 +65,21 @@ test('platform contract: every capability is a boolean and secure storage is liv
   assert.equal(adapter.capabilities.secureStorage, true);
 });
 
-test('platform contract: paths come from app.getPath and the current cache location', () => {
+test('platform contract: paths resolve through app.getPath with an adapter cache', () => {
   const appFixture = createFakeApp();
+  const home = path.join('C:', 'Users', 'Test');
   const adapter = createAdapter({
     appFixture,
-    osHandle: { homedir: () => path.join('C:', 'Users', 'Test'), platform: () => 'win32' },
+    osHandle: { homedir: () => home, platform: () => 'win32' },
   });
 
   assert.equal(adapter.paths.userData, appFixture.app.getPath('userData'));
   assert.equal(adapter.paths.temp, appFixture.app.getPath('temp'));
   assert.equal(adapter.paths.logs, path.join(appFixture.app.getPath('userData'), 'logs'));
-  assert.equal(adapter.paths.cache, path.join('C:', 'Users', 'Test', '.jarvis-cache'));
+  assert.equal(adapter.paths.cache, path.join(appFixture.app.getPath('userData'), 'cache'));
+  assert.equal(adapter.paths.home, home);
+  assert.equal(adapter.paths.downloads, appFixture.app.getPath('downloads'));
+  assert.equal(adapter.paths.documents, appFixture.app.getPath('documents'));
 });
 
 test('platform contract: secrets fail closed when safeStorage is missing', () => {

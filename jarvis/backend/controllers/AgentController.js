@@ -163,6 +163,7 @@ function defaultCreateRuntime({
 module.exports = function registerAgentController({
   ipcMain,
   app,
+  paths = null,
   secAudit = () => {},
   secCheckRate = () => true,
   mainWindowProvider = () => null,
@@ -195,6 +196,9 @@ module.exports = function registerAgentController({
   if (!app || typeof app.getPath !== 'function') {
     throw new Error('registerAgentController requires app');
   }
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
 
   const skillsDir = unpackedPath(path.join(__dirname, '../../skills'));
   const promptBuilder = injectedPromptBuilder || new PromptBuilder();
@@ -300,8 +304,7 @@ module.exports = function registerAgentController({
   async function ensureReady() {
     if (!readyPromise) {
       readyPromise = (async () => {
-        const userData = app.getPath('userData');
-        store = taskStoreFactory(path.join(userData, 'tasks'));
+        store = taskStoreFactory(path.join(userDataPath, 'tasks'));
         await store.init();
 
         const memory = resolveMemoryStore();

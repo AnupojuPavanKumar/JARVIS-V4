@@ -6,6 +6,8 @@ const path = require('node:path');
 function createFakeApp({
   userData = path.join('C:', 'Users', 'Test', 'AppData', 'Roaming', 'jarvis-ai-os'),
   temp = path.join('C:', 'Users', 'Test', 'AppData', 'Local', 'Temp'),
+  downloads = path.join('C:', 'Users', 'Test', 'Downloads'),
+  documents = path.join('C:', 'Users', 'Test', 'Documents'),
   appPath = path.join('C:', 'Jarvis', 'app'),
   packaged = false,
 } = {}) {
@@ -23,6 +25,8 @@ function createFakeApp({
     getPath(name) {
       if (name === 'userData') return userData;
       if (name === 'temp') return temp;
+      if (name === 'downloads') return downloads;
+      if (name === 'documents') return documents;
       throw new Error(`unexpected app.getPath: ${name}`);
     },
     getAppPath: () => appPath,

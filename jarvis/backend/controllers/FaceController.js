@@ -39,6 +39,7 @@ function nonceMatches(expected, received) {
 module.exports = function registerFaceController({
   ipcMain,
   app,
+  paths = null,
   faceStore,
   faceModelServer,
   sessionState,
@@ -73,7 +74,10 @@ module.exports = function registerFaceController({
     try { secAudit(action, detail, verdict); } catch (_) { /* audit must not break auth */ }
   };
 
-  const authStatus = () => getAuthStatus(app.getPath('userData'));
+  const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
+    ? paths.userData
+    : app.getPath('userData');
+  const authStatus = () => getAuthStatus(userDataPath);
 
   function notifyRenderer(channel, payload) {
     if (typeof sendRenderer !== 'function') return;
@@ -530,7 +534,7 @@ module.exports = function registerFaceController({
         if (typeof payload.pin !== 'string') {
           return { ok: false, error: 'Current PIN is required to remove face data' };
         }
-        const pinResult = await verifyPin(app.getPath('userData'), payload.pin);
+        const pinResult = await verifyPin(userDataPath, payload.pin);
         if (!pinResult.ok) {
           audit('FACE_DELETE', 'PIN check failed', 'FAIL');
           return { ok: false, error: 'Current PIN is incorrect' };

@@ -344,8 +344,8 @@ test('audit redaction removes secrets, PINs, and home paths before logging', () 
   assert.equal(entry.detail.includes('key-value'), false);
   assert.equal(entry.detail.includes('Pavan'), false);
   assert.equal(entry.detail.includes('query-secret'), false);
-  assert.match(entry.detail, /%USERPROFILE%/);
-  assert.match(entry.detail, /%APPDATA%\\jarvis-ai-os/);
+  assert.match(entry.detail, /%HOME%/);
+  assert.match(entry.detail, /%USER_DATA%\\history/);
   assert.match(entry.detail, /\[redacted\]/);
 
   const auth = redactor.sanitizeAuditEntry('AUTH_VERIFY', 'PIN 4821 failed', 'FAIL');
@@ -356,4 +356,33 @@ test('audit redaction removes secrets, PINs, and home paths before logging', () 
   assert.equal(bounded.action.length, 80);
   assert.equal(bounded.detail.length, 500);
   assert.equal(bounded.verdict.length, 40);
+});
+
+test('audit redaction uses platform-neutral labels for macOS and Linux paths', () => {
+  const mac = createAuditRedactor({
+    homeDir: '/Users/pavan',
+    userDataPath: '/Users/pavan/Library/Application Support/jarvis-ai-os',
+  });
+  const macEntry = mac.sanitizeAuditEntry(
+    'FILE_READ',
+    '/Users/pavan/Library/Application Support/jarvis-ai-os/history '
+      + '/Users/pavan/project/file.txt',
+    'ALLOWED'
+  );
+  assert.match(macEntry.detail, /%USER_DATA%\/history/);
+  assert.match(macEntry.detail, /%HOME%\/project\/file\.txt/);
+  assert.equal(macEntry.detail.includes('pavan'), false);
+
+  const linux = createAuditRedactor({
+    homeDir: '/home/pavan',
+    userDataPath: '/home/pavan/.config/jarvis-ai-os',
+  });
+  const linuxEntry = linux.sanitizeAuditEntry(
+    'FILE_WRITE',
+    '/home/pavan/.config/jarvis-ai-os/notes.md /home/pavan/work/report.md',
+    'ALLOWED'
+  );
+  assert.match(linuxEntry.detail, /%USER_DATA%\/notes\.md/);
+  assert.match(linuxEntry.detail, /%HOME%\/work\/report\.md/);
+  assert.equal(linuxEntry.detail.includes('pavan'), false);
 });

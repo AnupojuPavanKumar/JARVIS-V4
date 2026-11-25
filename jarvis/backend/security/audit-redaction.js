@@ -60,9 +60,10 @@ function createAuditRedactor({
   }
 
   // Replace the longer, more specific userData path first so the home-directory
-  // replacement cannot consume its prefix.
-  addPathReplacement(userDataPath, '%APPDATA%\\jarvis-ai-os');
-  addPathReplacement(homeDir, '%USERPROFILE%');
+  // replacement cannot consume its prefix. The labels describe the path role,
+  // not a Windows environment variable, so they stay accurate on every OS.
+  addPathReplacement(userDataPath, '%USER_DATA%');
+  addPathReplacement(homeDir, '%HOME%');
 
   function redact(value, action = '') {
     let text = value == null ? '' : String(value);

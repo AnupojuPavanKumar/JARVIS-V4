@@ -20,9 +20,11 @@ function validateSessionId(sessionId) {
 class JarvisMemory {
   constructor() {
     this.histDir = null;
+    this.userDataPath = null;
   }
 
   init(userDataPath) {
+    this.userDataPath = userDataPath;
     this.histDir = path.join(userDataPath, 'history');
     if (!fs.existsSync(this.histDir)) {
       fs.mkdirSync(this.histDir, { recursive: true });
@@ -121,9 +123,10 @@ class JarvisMemory {
       // Use built-in fetch if available (Node 18+ / Electron)
       let embeddingModel = 'all-minilm';
       try {
-        const fp = require('path').join(require('electron').app.getPath('userData'), 'app-config.json');
-        if (require('fs').existsSync(fp)) {
-          const cfg = JSON.parse(require('fs').readFileSync(fp, 'utf8'));
+        if (!this.userDataPath) throw new Error('Memory not initialized');
+        const fp = path.join(this.userDataPath, 'app-config.json');
+        if (fs.existsSync(fp)) {
+          const cfg = JSON.parse(fs.readFileSync(fp, 'utf8'));
           if (cfg.embeddingModel) embeddingModel = cfg.embeddingModel;
         }
       } catch (e) {}
