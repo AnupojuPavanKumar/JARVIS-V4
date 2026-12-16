@@ -38,20 +38,31 @@ class ModelRouter {
     this.routes = { ...DEFAULT_ROUTES, ...(routes || {}) };
   }
 
-  select({ kind = 'chat', highStakes = false, ambiguous = false, requiresVision = false } = {}) {
-    const route = highStakes
+  select({
+    kind = 'chat',
+    highStakes = false,
+    ambiguous = false,
+    requiresVision = false,
+    localOnly = false,
+    tainted = false,
+  } = {}) {
+    const allowCloud = !localOnly && !tainted;
+    const requestedRoute = highStakes
       ? (this.routes.high_stakes || 'strong')
       : (ambiguous ? (this.routes.ambiguous || 'strong') : (this.routes[kind] || 'default'));
+    const route = (!allowCloud && requestedRoute === 'cloud') ? 'strong' : requestedRoute;
 
-    if (highStakes && this.models.some(model => model.tier === 'cloud')) {
+    if (allowCloud && highStakes && this.models.some(model => model.tier === 'cloud')) {
       const cloud = this._best('cloud', requiresVision);
       if (cloud) return cloud.name;
     }
 
     const selected = this._best(route, requiresVision);
-    if (selected) return selected.name;
+    if (selected && (allowCloud || selected.tier !== 'cloud')) return selected.name;
     const fallback = this._best('default', requiresVision);
-    return fallback ? fallback.name : this.defaultModel;
+    if (fallback && (allowCloud || fallback.tier !== 'cloud')) return fallback.name;
+    const defaultIsCloud = !allowCloud && this.models.some(m => m.name === this.defaultModel && m.tier === 'cloud');
+    return defaultIsCloud ? null : this.defaultModel;
   }
 
   _best(tier, requiresVision) {

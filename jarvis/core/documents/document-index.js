@@ -188,6 +188,7 @@ class DocumentIndex {
     this.maxTotalChunks = maxTotalChunks;
     this.state = null;
     this.ready = null;
+    this._writeQueue = Promise.resolve();
   }
 
   async init() {
@@ -196,12 +197,20 @@ class DocumentIndex {
         await fs.promises.mkdir(this.baseDir, { recursive: true });
         let raw = null;
         try {
-          raw = JSON.parse(await fs.promises.readFile(this.filePath, 'utf8'));
-        } catch {
+          const text = await fs.promises.readFile(this.filePath, 'utf8');
+          try {
+            raw = JSON.parse(text.replace(/^\uFEFF/, ''));
+          } catch (error) {
+            const corruptPath = `${this.filePath}.corrupt-${this.now()}`;
+            await fs.promises.rename(this.filePath, corruptPath).catch(() => {});
+            throw new Error(`Document index is corrupt (quarantined to ${path.basename(corruptPath)}): ${error.message}`);
+          }
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
           raw = null;
         }
         this.state = normalizeState(raw);
-        await this._persist(this.state);
+        if (raw === null) await this._persist(this.state);
         return this.stats();
       })().catch(error => {
         this.ready = null;
@@ -209,6 +218,12 @@ class DocumentIndex {
       });
     }
     return this.ready;
+  }
+
+  async _withWrite(fn) {
+    const run = this._writeQueue.then(() => fn());
+    this._writeQueue = run.catch(() => {});
+    return run;
   }
 
   async _ensure() {
@@ -265,89 +280,105 @@ class DocumentIndex {
     const info = await fs.promises.stat(resolved);
     if (!info.isDirectory()) throw new Error('Approved path is not a directory');
 
-    await this._ensure();
-    const draft = structuredClone(this.state);
-    const existing = draft.folders.find(folder => folder.path === resolved);
-    if (existing) {
-      existing.scope = normalizedScope;
-    } else {
-      draft.folders.push({
-        id: makeId('folder', resolved),
-        path: resolved,
-        scope: normalizedScope,
-        addedAt: iso(this.now()),
-      });
-    }
-    const folder = draft.folders.find(item => item.path === resolved);
-    const { documents, truncated } = await this._scanFolder(folder, draft.documents);
-    draft.documents = [
-      ...draft.documents.filter(doc => !isInsideFolder(resolved, doc.path)),
-      ...documents,
-    ];
-    draft.lastIndexedAt = iso(this.now());
-    await this._save(draft);
-    return { ...(await this.stats()), truncated };
+    return this._withWrite(async () => {
+      await this._ensure();
+      const draft = structuredClone(this.state);
+      const existing = draft.folders.find(folder => folder.path === resolved);
+      if (existing) {
+        existing.scope = normalizedScope;
+      } else {
+        draft.folders.push({
+          id: makeId('folder', resolved),
+          path: resolved,
+          scope: normalizedScope,
+          addedAt: iso(this.now()),
+        });
+      }
+      const folder = draft.folders.find(item => item.path === resolved);
+      const keptDocuments = draft.documents.filter(doc => !isInsideFolder(resolved, doc.path));
+      const existingChunks = keptDocuments.reduce((total, doc) => total + doc.chunks.length, 0);
+      const { documents, truncated } = await this._scanFolder(folder, draft.documents, existingChunks);
+      draft.documents = [
+        ...keptDocuments,
+        ...documents,
+      ];
+      draft.lastIndexedAt = iso(this.now());
+      await this._save(draft);
+      return { ...(await this.stats()), truncated };
+    });
   }
 
   async removeFolder(folderIdOrPath) {
-    await this._ensure();
-    const target = String(folderIdOrPath || '');
-    const folder = this.state.folders.find(item => item.id === target || item.path === target);
-    if (!folder) throw new Error('Approved folder was not found');
-    const draft = structuredClone(this.state);
-    draft.folders = draft.folders.filter(item => item.id !== folder.id);
-    draft.documents = draft.documents.filter(doc => !isInsideFolder(folder.path, doc.path));
-    await this._save(draft);
-    return this.stats();
+    return this._withWrite(async () => {
+      await this._ensure();
+      const target = String(folderIdOrPath || '');
+      const folder = this.state.folders.find(item => item.id === target || item.path === target);
+      if (!folder) throw new Error('Approved folder was not found');
+      const draft = structuredClone(this.state);
+      draft.folders = draft.folders.filter(item => item.id !== folder.id);
+      draft.documents = draft.documents.filter(doc => !isInsideFolder(folder.path, doc.path));
+      await this._save(draft);
+      return this.stats();
+    });
   }
 
   async reindex() {
-    await this._ensure();
-    const draft = structuredClone(this.state);
-    const documents = [];
-    let truncated = false;
-    for (const folder of draft.folders) {
-      const scanned = await this._scanFolder(folder, draft.documents);
-      documents.push(...scanned.documents);
-      truncated = truncated || scanned.truncated;
-    }
-    draft.documents = documents;
-    draft.lastIndexedAt = iso(this.now());
-    await this._save(draft);
-    return { ...(await this.stats()), truncated };
+    return this._withWrite(async () => {
+      await this._ensure();
+      const draft = structuredClone(this.state);
+      const documents = [];
+      let totalChunks = 0;
+      let truncated = false;
+      for (const folder of draft.folders) {
+        const scanned = await this._scanFolder(folder, draft.documents, totalChunks);
+        documents.push(...scanned.documents);
+        totalChunks = documents.reduce((total, doc) => total + doc.chunks.length, 0);
+        truncated = truncated || scanned.truncated;
+      }
+      draft.documents = documents;
+      draft.lastIndexedAt = iso(this.now());
+      await this._save(draft);
+      return { ...(await this.stats()), truncated };
+    });
   }
 
   async setRetention(days) {
-    await this._ensure();
-    const normalized = days === null || days === 0 ? null : Number(days);
-    if (normalized !== null && (!Number.isInteger(normalized) || normalized < 1 || normalized > 3650)) {
-      throw new Error('retentionDays must be null or an integer from 1 to 3650');
-    }
-    const draft = structuredClone(this.state);
-    draft.retentionDays = normalized;
-    await this._save(draft);
-    return this.stats();
+    return this._withWrite(async () => {
+      await this._ensure();
+      const normalized = days === null || days === 0 ? null : Number(days);
+      if (normalized !== null && (!Number.isInteger(normalized) || normalized < 1 || normalized > 3650)) {
+        throw new Error('retentionDays must be null or an integer from 1 to 3650');
+      }
+      const draft = structuredClone(this.state);
+      draft.retentionDays = normalized;
+      await this._save(draft);
+      return this.stats();
+    });
   }
 
   async applyRetention() {
-    await this._ensure();
-    if (!this.state.retentionDays) return { removed: 0, ...(await this.stats()) };
-    const cutoff = this.now() - this.state.retentionDays * 24 * 60 * 60 * 1000;
-    const draft = structuredClone(this.state);
-    const before = draft.documents.length;
-    draft.documents = draft.documents.filter(doc => doc.mtimeMs >= cutoff);
-    await this._save(draft);
-    return { removed: before - draft.documents.length, ...(await this.stats()) };
+    return this._withWrite(async () => {
+      await this._ensure();
+      if (!this.state.retentionDays) return { removed: 0, ...(await this.stats()) };
+      const cutoff = this.now() - this.state.retentionDays * 24 * 60 * 60 * 1000;
+      const draft = structuredClone(this.state);
+      const before = draft.documents.length;
+      draft.documents = draft.documents.filter(doc => doc.mtimeMs >= cutoff);
+      await this._save(draft);
+      return { removed: before - draft.documents.length, ...(await this.stats()) };
+    });
   }
 
   async deleteAll() {
-    await this._ensure();
-    const draft = structuredClone(this.state);
-    const removedDocuments = draft.documents.length;
-    draft.folders = [];
-    draft.documents = [];
-    await this._save(draft);
-    return { removedDocuments, ...(await this.stats()) };
+    return this._withWrite(async () => {
+      await this._ensure();
+      const draft = structuredClone(this.state);
+      const removedDocuments = draft.documents.length;
+      draft.folders = [];
+      draft.documents = [];
+      await this._save(draft);
+      return { removedDocuments, ...(await this.stats()) };
+    });
   }
 
   async search(query, { scope = null, maxResults = 5 } = {}) {
@@ -419,11 +450,11 @@ class DocumentIndex {
     };
   }
 
-  async _scanFolder(folder, existingDocuments = []) {
+  async _scanFolder(folder, existingDocuments = [], initialChunks = 0) {
     const documents = [];
     let fileCount = 0;
     let truncated = false;
-    let totalChunks = 0;
+    let totalChunks = initialChunks;
     const existingByPath = new Map(existingDocuments.map(doc => [doc.path, doc]));
 
     const walk = async (directory, depth) => {

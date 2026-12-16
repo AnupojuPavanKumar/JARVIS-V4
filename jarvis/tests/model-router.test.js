@@ -58,3 +58,26 @@ test('recommends the model with measured completion and valid tool calls', () =>
   ]);
   assert.equal(safe.model, 'safe');
 });
+
+test('localOnly and tainted flags block cloud tier routing', () => {
+  const router = new ModelRouter({
+    models: [
+      { name: 'local:8b', tier: 'strong' },
+      { name: 'cloud:large', tier: 'cloud' },
+      { name: 'default:8b', tier: 'default' },
+    ],
+    defaultModel: 'default:8b',
+    routes: { custom: 'cloud', high_stakes: 'strong' },
+  });
+
+  assert.equal(router.select({ kind: 'planning', highStakes: true, localOnly: true }), 'local:8b');
+  assert.equal(router.select({ kind: 'planning', highStakes: true, tainted: true }), 'local:8b');
+  assert.equal(router.select({ kind: 'custom', localOnly: true }), 'local:8b');
+  assert.equal(router.select({ kind: 'custom', tainted: true }), 'local:8b');
+
+  const cloudOnlyRouter = new ModelRouter({
+    models: [{ name: 'cloud:large', tier: 'cloud' }],
+    defaultModel: 'cloud:large',
+  });
+  assert.equal(cloudOnlyRouter.select({ localOnly: true }), null);
+});

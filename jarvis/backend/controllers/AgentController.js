@@ -181,6 +181,7 @@ module.exports = function registerAgentController({
   smallModel = process.env.JARVIS_SMALL_MODEL || null,
   strongModel = process.env.JARVIS_STRONG_MODEL || null,
   cloudModel = process.env.JARVIS_CLOUD_MODEL || null,
+  cloudAdapter = null,
   listModels = defaultListModels,
   onAgentEvent = null,
   nativeTools = null,
@@ -229,10 +230,16 @@ module.exports = function registerAgentController({
       routedModels.push({ name: value, tier, score: tier === 'default' ? 1 : 0 });
     }
   }
+  const configuredCloudModel = sanitizeString(cloudModel, MAX_MODEL_LENGTH);
+  if (configuredCloudModel && !cloudAdapter) {
+    throw new Error('JARVIS_CLOUD_MODEL is configured without a cloud model adapter; failing closed in local-only mode.');
+  }
   addRouteModel(smallModel, 'small');
   addRouteModel(defaultModel, 'default');
   addRouteModel(strongModel, 'strong');
-  addRouteModel(cloudModel, 'cloud');
+  if (configuredCloudModel && cloudAdapter) {
+    addRouteModel(configuredCloudModel, 'cloud');
+  }
   const modelRouter = new ModelRouter({ models: routedModels, defaultModel });
   const routedPlannerModel = MODEL_RE.test(sanitizeString(plannerModel, MAX_MODEL_LENGTH))
     ? sanitizeString(plannerModel, MAX_MODEL_LENGTH)
@@ -437,9 +444,11 @@ module.exports = function registerAgentController({
     const highStakes = request?.highStakes === true || runtimeMeta.highStakes === true;
     const ambiguous = request?.ambiguous === true || runtimeMeta.ambiguous === true;
     const explicitModel = sanitizeString(request?.model, MAX_MODEL_LENGTH);
+    const localOnly = !cloudAdapter;
+    const tainted = Boolean(task?.tainted);
     const model = explicitModel
       || sanitizeString(runtimeMeta.model, MAX_MODEL_LENGTH)
-      || modelRouter.select({ kind: purpose, highStakes, ambiguous })
+      || modelRouter.select({ kind: purpose, highStakes, ambiguous, localOnly, tainted })
       || defaultModel;
     if (!MODEL_RE.test(model)) throw new Error('Invalid model name');
 
@@ -449,10 +458,10 @@ module.exports = function registerAgentController({
         : runtimeMeta.modelOptions
     );
     const plannerModelName = routedPlannerModel
-      || modelRouter.select({ kind: 'planning', highStakes, ambiguous })
+      || modelRouter.select({ kind: 'planning', highStakes, ambiguous, localOnly, tainted })
       || model;
     const verifierModelName = routedVerifierModel
-      || modelRouter.select({ kind: 'verification', highStakes: true, ambiguous })
+      || modelRouter.select({ kind: 'verification', highStakes: true, ambiguous, localOnly, tainted })
       || model;
 
     return createRuntime({
@@ -538,7 +547,7 @@ module.exports = function registerAgentController({
     const ambiguous = request.ambiguous === true;
     const explicitModel = sanitizeString(request.model, MAX_MODEL_LENGTH);
     const model = explicitModel
-      || modelRouter.select({ kind: purpose, highStakes, ambiguous })
+      || modelRouter.select({ kind: purpose, highStakes, ambiguous, localOnly: !cloudAdapter, tainted: false })
       || defaultModel;
     if (!MODEL_RE.test(model)) return { ok: false, error: 'Invalid model name' };
     const modelOptions = sanitizeModelOptions(request.modelOptions);

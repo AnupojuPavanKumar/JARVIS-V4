@@ -1,4 +1,5 @@
-const https = require('https');
+const { safeFetchText } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
 
 // Topic → BBC RSS feed URL
 const TOPIC_FEEDS = {
@@ -19,28 +20,14 @@ const TOPIC_FEEDS = {
     africa:       'https://feeds.bbci.co.uk/news/world/africa/rss.xml',
 };
 
-function fetchText(url) {
-    return new Promise((resolve, reject) => {
-        const options = {
-            headers: {
-                'User-Agent': 'JARVIS-Skill/1.0',
-                'Accept': 'application/rss+xml, application/xml, text/xml'
-            }
-        };
-        const req = https.get(url, options, (res) => {
-            // Follow redirects
-            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-                return fetchText(res.headers.location).then(resolve).catch(reject);
-            }
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
-                resolve(data);
-            });
-        });
-        req.on('error', reject);
+async function fetchText(url) {
+    const { text } = await safeFetchText(url, {
+        headers: {
+            'User-Agent': 'JARVIS-Skill/1.0',
+            'Accept': 'application/rss+xml, application/xml, text/xml'
+        }
     });
+    return text;
 }
 
 // Minimal RSS parser — extracts <item> blocks and reads title, link, pubDate
@@ -62,7 +49,11 @@ function parseRss(xml) {
 }
 
 async function runNews() {
-    const args = process.argv[2] ? JSON.parse(process.argv[2]) : {};
+    const parsed = parseSkillArgs(process.argv);
+    if (!parsed.ok) {
+        return console.log(JSON.stringify({ ok: false, skill: 'news', error: parsed.error }));
+    }
+    const args = parsed.args;
     const topic = (args.topic || 'world').toLowerCase().trim();
     const count = Math.min(parseInt(args.count) || 5, 10); // max 10
 

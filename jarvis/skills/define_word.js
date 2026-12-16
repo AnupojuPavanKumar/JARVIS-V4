@@ -1,36 +1,31 @@
-const https = require('https');
+const { safeFetchText } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
 
-function fetchJson(url) {
-    return new Promise((resolve, reject) => {
-        const options = {
-            headers: {
-                'User-Agent': 'JARVIS-Skill/1.0',
-                'Accept': 'application/json'
-            }
-        };
-        https.get(url, options, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode === 404) {
-                    // Free Dictionary returns 404 for unknown words
-                    try {
-                        const parsed = JSON.parse(data);
-                        return resolve({ _not_found: true, message: parsed.message || 'Word not found' });
-                    } catch (_) {
-                        return resolve({ _not_found: true, message: 'Word not found' });
-                    }
-                }
-                if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
-                try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-            });
-        }).on('error', reject);
+async function fetchJson(url) {
+    const { status, text } = await safeFetchText(url, {
+        allowStatuses: [404],
+        headers: {
+            'User-Agent': 'JARVIS-Skill/1.0',
+            'Accept': 'application/json'
+        }
     });
+    if (status === 404) {
+        try {
+            const parsed = JSON.parse(text);
+            return { _not_found: true, message: parsed.message || 'Word not found' };
+        } catch (_) {
+            return { _not_found: true, message: 'Word not found' };
+        }
+    }
+    return JSON.parse(text);
 }
 
 async function runDefine() {
-    const args = process.argv[2] ? JSON.parse(process.argv[2]) : {};
-    const word = (args.word || '').trim().toLowerCase();
+    const parsed = parseSkillArgs(process.argv);
+    if (!parsed.ok) {
+        return console.log(JSON.stringify({ ok: false, skill: 'define_word', error: parsed.error }));
+    }
+    const word = String(parsed.args.word || '').trim().toLowerCase();
 
     if (!word) {
         return console.log(JSON.stringify({

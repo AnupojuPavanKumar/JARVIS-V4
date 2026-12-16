@@ -134,7 +134,8 @@ class JarvisMemory {
       const res = await fetch('http://127.0.0.1:11434/api/embeddings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: embeddingModel, prompt: text })
+        body: JSON.stringify({ model: embeddingModel, prompt: text }),
+        signal: AbortSignal.timeout(10000),
       });
       const data = await res.json();
       if (data && data.embedding) {

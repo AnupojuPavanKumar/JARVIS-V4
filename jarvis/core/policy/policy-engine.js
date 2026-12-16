@@ -88,7 +88,7 @@ class PolicyEngine {
     // runtime persists an approval request and the main process notifies the
     // user.
     const backgroundRestricted = task.permissions && task.permissions.profile === 'background-restricted';
-    if (backgroundRestricted && !this.backgroundApprovalAvailable && (risk === 'write' || risk === 'destructive')) {
+    if (backgroundRestricted && !this.backgroundApprovalAvailable && risk !== 'read') {
       return {
         decision: 'deny',
         reason: 'background-write-without-approval-channel',

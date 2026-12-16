@@ -1,7 +1,14 @@
 // JARVIS Skill: Autonomous Web Search
 // Performs an invisible background search on the web to retrieve snippets.
-const args = JSON.parse(process.argv[2] || '{"query":""}');
-const query = (args.query || '').trim();
+const { safeFetchText } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
+
+const parsed = parseSkillArgs(process.argv);
+if (!parsed.ok) {
+  console.log(JSON.stringify({ ok: false, error: parsed.error }));
+  process.exit(0);
+}
+const query = String(parsed.args.query || '').trim();
 
 if (!query) {
   console.log(JSON.stringify({ ok: false, error: 'No search query provided.' }));
@@ -11,18 +18,11 @@ if (!query) {
 async function search() {
   try {
     const q = query.slice(0, 512);
-    const res = await fetch('https://lite.duckduckgo.com/lite/', {
+    const { text: html } = await safeFetchText('https://lite.duckduckgo.com/lite/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'q=' + encodeURIComponent(q)
     });
-    
-    if (!res.ok) {
-      console.log(JSON.stringify({ ok: false, error: `Search failed with status: ${res.status}` }));
-      return;
-    }
-    
-    const html = await res.text();
     const results = [];
     const linkRegex = /<a rel="nofollow" href="([^"]+)" class='result-link'>([^<]+)<\/a>/g;
     const snippetRegex = /<td class='result-snippet'>\s*(.*?)\s*<\/td>/gs;

@@ -29,11 +29,20 @@ test('face model server: serves only bundled model files over loopback', async t
   const baseUrl = await server.start();
   assert.match(baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/models\/$/);
 
-  const jsonResponse = await fetch(`${baseUrl}blazeface.json`);
+  const jsonResponse = await fetch(`${baseUrl}blazeface.json`, {
+    headers: { Origin: 'file://' },
+  });
   assert.equal(jsonResponse.status, 200);
   assert.match(jsonResponse.headers.get('content-type'), /application\/json/);
   assert.equal(await jsonResponse.text(), '{"format":"graph-model"}');
-  assert.equal(jsonResponse.headers.get('access-control-allow-origin'), '*');
+  assert.equal(jsonResponse.headers.get('access-control-allow-origin'), 'file://');
+  assert.equal(jsonResponse.headers.get('vary'), 'Origin');
+
+  const evilOrigin = await fetch(`${baseUrl}blazeface.json`, {
+    headers: { Origin: 'https://evil.example' },
+  });
+  assert.equal(evilOrigin.status, 200);
+  assert.equal(evilOrigin.headers.get('access-control-allow-origin'), null);
 
   const binResponse = await fetch(`${baseUrl}blazeface.bin`, { method: 'HEAD' });
   assert.equal(binResponse.status, 200);

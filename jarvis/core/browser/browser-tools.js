@@ -50,7 +50,7 @@ function createBrowserTools({ driver, audit = () => {} } = {}) {
       name: 'Browser Navigate',
       description: 'Open an allowlisted http/https URL in the isolated JARVIS browser. Returns the final URL and title only; call browser_read to inspect the page.',
       risk: 'read',
-      untrusted: false,
+      untrusted: true,
       params: {
         url: { type: 'string', required: true, description: 'Absolute http or https URL to open.' },
       },
@@ -63,6 +63,7 @@ function createBrowserTools({ driver, audit = () => {} } = {}) {
           return {
             ok: true,
             result,
+            taint: true,
             summaryText: `Opened ${result?.title || sanitizeUrlForAudit(result?.url || url)}.`,
           };
         } catch (error) {

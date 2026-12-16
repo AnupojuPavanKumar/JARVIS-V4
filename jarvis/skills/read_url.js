@@ -1,7 +1,14 @@
 // read_url.js — JARVIS skill: Scrape and extract text from a URL
 // args: { url: string }
-const args = JSON.parse(process.argv[2] || '{}');
-const url = (args.url || '').trim();
+const { safeFetchText } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
+
+const parsed = parseSkillArgs(process.argv);
+if (!parsed.ok) {
+  console.log(JSON.stringify({ ok: false, error: parsed.error }));
+  process.exit(0);
+}
+const url = String(parsed.args.url || '').trim();
 
 if (!url) {
   console.log(JSON.stringify({ ok: false, error: 'No URL provided.' }));
@@ -18,18 +25,12 @@ try {
 
 async function scrape() {
   try {
-    const res = await fetch(url, {
+    const { text: html } = await safeFetchText(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
       },
-      signal: AbortSignal.timeout(10000)
+      timeoutMs: 10000
     });
-    
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-    }
-    
-    const html = await res.text();
     
     // Very basic regex HTML to text converter without external dependencies
     let text = html

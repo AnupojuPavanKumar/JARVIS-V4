@@ -231,3 +231,24 @@ test('retrieval evaluation set passes without a real model', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('retrieve truncates output to maxChars without rewriting disk on read', async () => {
+  const dir = tempDir();
+  try {
+    const store = new MemoryStore({ baseDir: dir });
+    await store.init();
+    await store.addManual({ text: `Long note ${'a'.repeat(400)}`, type: 'fact' });
+    let writeCount = 0;
+    const origWrite = store._writeNow.bind(store);
+    store._writeNow = async () => {
+      writeCount += 1;
+      return origWrite();
+    };
+    const res = await store.retrieve('Long note', { maxChars: 120 });
+    assert.equal(writeCount, 0);
+    assert.ok(res.context.length <= 120, `expected <= 120 chars, got ${res.context.length}`);
+    assert.equal(res.chars, res.context.length);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

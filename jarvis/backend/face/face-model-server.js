@@ -85,15 +85,33 @@ class FaceModelServer {
     this.baseUrl = null;
     this.port = null;
     if (!server) return;
-    await new Promise(resolve => server.close(() => resolve()));
+    await new Promise(resolve => {
+      server.close(() => resolve());
+      if (typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+      }
+    });
   }
 
-  _send(response, status, headers, body) {
+  _corsHeaders(request) {
+    const origin = request && request.headers ? request.headers.origin : null;
+    const headers = { Vary: 'Origin' };
+    if (
+      origin === 'null'
+      || origin === 'file://'
+      || (typeof origin === 'string' && /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(origin))
+    ) {
+      headers['Access-Control-Allow-Origin'] = origin;
+    }
+    return headers;
+  }
+
+  _send(response, status, headers, body, request = null) {
     response.writeHead(status, {
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'cross-origin',
-      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',
+      ...this._corsHeaders(request),
       ...headers,
     });
     if (body) response.end(body);
@@ -102,45 +120,45 @@ class FaceModelServer {
 
   _handle(request, response) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      this._send(response, 405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain' }, 'Method Not Allowed');
+      this._send(response, 405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain' }, 'Method Not Allowed', request);
       return;
     }
     let pathname;
     try {
       pathname = decodeURIComponent(new URL(request.url, 'http://127.0.0.1').pathname);
     } catch {
-      this._send(response, 400, { 'Content-Type': 'text/plain' }, 'Bad Request');
+      this._send(response, 400, { 'Content-Type': 'text/plain' }, 'Bad Request', request);
       return;
     }
     if (!pathname.startsWith('/models/')) {
-      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found');
+      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found', request);
       return;
     }
     const relative = pathname.slice('/models/'.length);
     if (!relative || relative.includes('\0') || relative.includes('..')) {
-      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found');
+      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found', request);
       return;
     }
     const extension = path.extname(relative).toLowerCase();
     if (extension !== '.json' && extension !== '.bin') {
-      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found');
+      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found', request);
       return;
     }
     const resolved = path.resolve(this.modelsDir, relative);
     const root = this.modelsDir.endsWith(path.sep) ? this.modelsDir : `${this.modelsDir}${path.sep}`;
     if (!resolved.startsWith(root)) {
-      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found');
+      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found', request);
       return;
     }
     let stat;
     try {
       stat = fs.statSync(resolved);
     } catch {
-      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found');
+      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found', request);
       return;
     }
     if (!stat.isFile()) {
-      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found');
+      this._send(response, 404, { 'Content-Type': 'text/plain' }, 'Not Found', request);
       return;
     }
     const headers = {
@@ -148,14 +166,14 @@ class FaceModelServer {
       'Content-Length': stat.size,
     };
     if (request.method === 'HEAD') {
-      this._send(response, 200, headers);
+      this._send(response, 200, headers, null, request);
       return;
     }
     response.writeHead(200, {
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'cross-origin',
-      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',
+      ...this._corsHeaders(request),
       ...headers,
     });
     const stream = fs.createReadStream(resolved);

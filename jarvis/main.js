@@ -448,13 +448,17 @@ function createWindow({ startHidden = false } = {}) {
         ...details.responseHeaders,
         'Content-Security-Policy': [
           "default-src 'self'; " +
-          "connect-src 'self' https: http://127.0.0.1:*; " +
-          "font-src 'self' https://fonts.gstatic.com data:; " +
-          "img-src 'self' data: https:; " +
+          "connect-src 'self' http://127.0.0.1:* http://localhost:*; " +
+          "font-src 'self' data:; " +
+          "img-src 'self' data: blob:; " +
           "media-src 'self' data: blob:; " +
           "worker-src 'self' blob:; " +
-          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-          "script-src 'self';"
+          "style-src 'self' 'unsafe-inline'; " +
+          "script-src 'self'; " +
+          "object-src 'none'; " +
+          "base-uri 'none'; " +
+          "form-action 'none'; " +
+          "frame-src 'none';"
         ]
       }
     });

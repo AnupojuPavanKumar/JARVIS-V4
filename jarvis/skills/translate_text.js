@@ -1,4 +1,5 @@
-const https = require('https');
+const { safeFetchJson } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
 
 // BCP-47 language tag aliases for common names
 const LANG_MAP = {
@@ -20,28 +21,25 @@ function resolveLang(lang) {
     return LANG_MAP[l] || l; // Accept raw BCP-47 tags like "fr", "de-AT"
 }
 
-function fetchTranslation(text, fromLang, toLang) {
-    return new Promise((resolve, reject) => {
-        const params = new URLSearchParams({
-            q: text,
-            langpair: `${fromLang}|${toLang}`,
-            de: 'jarvis@local.dev' // MyMemory recommends an email for higher quota
-        });
-        const url = `https://api.mymemory.translated.net/get?${params.toString()}`;
-        const options = { headers: { 'User-Agent': 'JARVIS-Skill/1.0', 'Accept': 'application/json' } };
-        https.get(url, options, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
-                try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-            });
-        }).on('error', reject);
+async function fetchTranslation(text, fromLang, toLang) {
+    const params = new URLSearchParams({
+        q: text,
+        langpair: `${fromLang}|${toLang}`,
+        de: 'jarvis@local.dev' // MyMemory recommends an email for higher quota
     });
+    const url = `https://api.mymemory.translated.net/get?${params.toString()}`;
+    const { data } = await safeFetchJson(url, {
+        headers: { 'User-Agent': 'JARVIS-Skill/1.0', 'Accept': 'application/json' }
+    });
+    return data;
 }
 
 async function runTranslate() {
-    const args = process.argv[2] ? JSON.parse(process.argv[2]) : {};
+    const parsed = parseSkillArgs(process.argv);
+    if (!parsed.ok) {
+        return console.log(JSON.stringify({ ok: false, skill: 'translate_text', error: parsed.error }));
+    }
+    const args = parsed.args;
     const text   = (args.text   || '').trim();
     const toLang = resolveLang(args.to   || args.target_language || 'en');
     const fromLang = resolveLang(args.from || args.source_language || 'autodetect');

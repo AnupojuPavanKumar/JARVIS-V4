@@ -1,4 +1,5 @@
-const https = require('https');
+const { safeFetchJson } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
 
 // Map common names/symbols → CoinGecko IDs
 const COIN_MAP = {
@@ -23,28 +24,22 @@ const COIN_MAP = {
     near: 'near', 'near protocol': 'near',
 };
 
-function fetchJson(url) {
-    return new Promise((resolve, reject) => {
-        const options = {
-            headers: {
-                'User-Agent': 'JARVIS-Skill/1.0',
-                'Accept': 'application/json'
-            }
-        };
-        https.get(url, options, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
-                try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-            });
-        }).on('error', reject);
+async function fetchJson(url) {
+    const { data } = await safeFetchJson(url, {
+        headers: {
+            'User-Agent': 'JARVIS-Skill/1.0',
+            'Accept': 'application/json'
+        }
     });
+    return data;
 }
 
 async function runCrypto() {
-    const args = process.argv[2] ? JSON.parse(process.argv[2]) : {};
-    const rawCoin = (args.coin || 'bitcoin').toLowerCase().trim();
+    const parsed = parseSkillArgs(process.argv);
+    if (!parsed.ok) {
+        return console.log(JSON.stringify({ ok: false, skill: 'crypto_price', error: parsed.error }));
+    }
+    const rawCoin = String(parsed.args.coin || 'bitcoin').toLowerCase().trim();
     const coinId = COIN_MAP[rawCoin] || rawCoin;
 
     try {

@@ -109,17 +109,21 @@ test('durable runtime completes a multi-app fixture workflow with approvals', as
 
     const firstPause = await runtime.runTask(task.id);
     assert.equal(firstPause.status, TASK_STATUS.WAITING_APPROVAL);
-    assert.equal(firstPause.approvals.at(-1).toolCall.tool, 'email_compose');
+    assert.equal(firstPause.approvals.at(-1).toolCall.tool, 'calendar');
     assert.equal(firstPause.approvals.at(-1).status, 'pending');
 
     const secondPause = await runtime.approveTask(task.id, { approved: true });
     assert.equal(secondPause.status, TASK_STATUS.WAITING_APPROVAL);
-    assert.equal(secondPause.approvals.at(-1).toolCall.tool, 'tasks_write');
+    assert.equal(secondPause.approvals.at(-1).toolCall.tool, 'email_compose');
+
+    const thirdPause = await runtime.approveTask(task.id, { approved: true });
+    assert.equal(thirdPause.status, TASK_STATUS.WAITING_APPROVAL);
+    assert.equal(thirdPause.approvals.at(-1).toolCall.tool, 'tasks_write');
 
     const final = await runtime.approveTask(task.id, { approved: true });
     assert.equal(final.status, TASK_STATUS.COMPLETED);
     assert.equal(final.result, 'The fixture workflow is complete.');
-    assert.equal(final.approvals.length, 2);
+    assert.equal(final.approvals.length, 3);
 
     const state = await integrationStore.read();
     assert.equal(state.data.emails.filter(email => email.status === 'draft').length, 1);

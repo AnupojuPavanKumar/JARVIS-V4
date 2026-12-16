@@ -6,6 +6,7 @@ const { createHostRuntime } = require('../../platform/host');
 const { createTranscriptionService } = require('../voice/transcription-service');
 const { createWhisperSidecar } = require('../voice/whisper-sidecar');
 const { WHISPER_ASSET_MANIFEST } = require('../voice/whisper-assets-manifest');
+const { safeFetchText } = require('../../core/net/safe-fetch');
 
 const OLLAMA_HOST = '127.0.0.1';
 const OLLAMA_PORT = 11434;
@@ -29,34 +30,6 @@ function safeSend(sender, channel, payload) {
   } catch (_) {
     return false;
   }
-}
-
-async function readBoundedText(response, maxBytes) {
-  if (!response.body || typeof response.body.getReader !== 'function') {
-    const text = await response.text();
-    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-      throw new Error(`Response exceeded ${maxBytes} bytes`);
-    }
-    return text;
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        try { await reader.cancel(); } catch (_) {}
-        throw new Error(`Response exceeded ${maxBytes} bytes`);
-      }
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    try { reader.releaseLock(); } catch (_) {}
-  }
-  return Buffer.concat(chunks).toString('utf8');
 }
 
 function startOllama({ platform, app, testMode = false, env = process.env, logger = console } = {}) {
@@ -122,6 +95,7 @@ module.exports = function registerAIController({
   voicePolicy,
   httpClient = http,
   fetchImpl = fetch,
+  dnsLookup = undefined,
   enableTelemetry = true,
 }) {
   const runtime = platform
@@ -147,18 +121,15 @@ module.exports = function registerAIController({
     const q = query.trim().slice(0, 512);
     audit('WEB_SEARCH', q, 'ALLOWED');
     try {
-      const res = await fetchImpl('https://lite.duckduckgo.com/lite/', {
+      const { text: html } = await safeFetchText('https://lite.duckduckgo.com/lite/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: 'q=' + encodeURIComponent(q),
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15000,
+        maxBytes: MAX_WEB_SEARCH_BYTES,
+        fetchImpl,
+        ...(dnsLookup ? { lookup: dnsLookup } : {}),
       });
-      
-      if (!res.ok) {
-        throw new Error(`Search failed with status: ${res.status}`);
-      }
-      
-      const html = await readBoundedText(res, MAX_WEB_SEARCH_BYTES);
       const results = [];
       const linkRegex = /<a rel="nofollow" href="([^"]+)" class='result-link'>([^<]+)<\/a>/g;
       const snippetRegex = /<td class='result-snippet'>\s*(.*?)\s*<\/td>/gs;

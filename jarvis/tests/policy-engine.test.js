@@ -180,6 +180,22 @@ test('rejects invalid tool calls and unknown tools', async () => {
       await policy.authorize({ taskId: task.id, toolCall: { tool: 'read_file' }, skill: null }),
       { decision: 'deny', reason: 'unknown-tool' }
     );
+
+    const bgTask = await store.createTask({
+      goal: 'bg custom risk',
+      maxSteps: 5,
+      permissions: { profile: 'background-restricted' },
+    });
+    await store.transition(bgTask.id, TASK_STATUS.RUNNING);
+    const bgPolicy = new PolicyEngine({ taskStore: store, backgroundApprovalAvailable: false });
+    assert.equal(
+      (await bgPolicy.authorize({
+        taskId: bgTask.id,
+        toolCall: { tool: 'custom_exec' },
+        skill: { id: 'custom_exec', risk: 'admin' },
+      })).decision,
+      'deny'
+    );
   } finally {
     fs.rmSync(baseDir, { recursive: true, force: true });
   }

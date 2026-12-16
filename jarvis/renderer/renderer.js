@@ -1212,7 +1212,7 @@ ${e}\u26A0 Note: ${state.model} is not a vision model. Switch to llava or moondr
   } window.analyzeImage = analyzeImage, setTimeout(() => { typeof CMD_LIST < "u" && CMD_LIST.push({ group: "\u{1F6E0} TOOLS", icon: "\u{1F50D}", name: "Search Chat (Ctrl+F)", shortcut: "", action: () => openChatSearch() }, { group: "\u{1F6E0} TOOLS", icon: "\u{1F4DD}", name: "Prompt Library (Ctrl+P)", shortcut: "", action: () => openPromptLibrary() }, { group: "\u{1F6E0} TOOLS", icon: "\u29C9", name: "Snippet Manager", shortcut: "", action: () => openSnippetManager() }, { group: "\u{1F6E0} TOOLS", icon: "\u{1F4D3}", name: "Notes Scratchpad (Ctrl+N)", shortcut: "", action: () => openNotes() }, { group: "\u{1F6E0} TOOLS", icon: "\u{1F310}", name: "API Tester (Ctrl+T)", shortcut: "", action: () => openApiTester() }, { group: "\u{1F6E0} TOOLS", icon: "\u{1F5BC}", name: "Image Analysis", shortcut: "", action: () => openImageAnalysis() }, { group: "\u{1F6E0} TOOLS", icon: "\u2328", name: "Keyboard Shortcuts (Ctrl+?)", shortcut: "", action: () => openShortcuts() }) }, 200), document.addEventListener("DOMContentLoaded", () => { buildCalcPanel(); const e = document.getElementById("chat-messages"); e && _msgObserver.observe(e, { childList: !0 }) }, { once: !0 }); window._runBootSequence = function (cb) {
     const bs = document.getElementById("boot-screen");
     if (!bs) { window.__jarvisBooted = true; cb && cb(); return; }
-    bs.classList.remove("hidden", "closing");
+    bs.classList.remove("hidden", "closing", "quick");
     const bt = document.getElementById("boot-terminal"), bc = document.getElementById("boot-core-flash");
     if (!bt) { window.__jarvisBooted = true; bs.classList.add("hidden"); setTimeout(() => { bs.remove(); cb && cb(); }, 600); return; }
     if (!window.CSS || !CSS.supports("animation-delay: calc(sibling-index() * 0.1s)")) {
@@ -1240,29 +1240,33 @@ ${e}\u26A0 Note: ${state.model} is not a vision model. Switch to llava or moondr
       clearTimeout(stepTimer);
       cleanupListeners();
       window.__jarvisBooted = true;
-      if (fill) fill.style.width = "100%";
+      if (fill) fill.style.setProperty("--boot-progress", "1");
       if (phaseEl) phaseEl.textContent = "LOCKED";
       bc && bc.classList.add("ignite");
       const startExit = () => {
         if (!reducedMotion) {
           document.body.classList.add("hud-entering");
-          setTimeout(() => document.body.classList.remove("hud-entering"), 900);
+          setTimeout(() => document.body.classList.remove("hud-entering"), 950);
         }
+        if (skipped) bs.classList.add("quick");
         bs.classList.add("closing");
-        const animations = typeof bs.getAnimations === "function" ? bs.getAnimations({ subtree: true }) : [];
+        void bs.offsetWidth;
+        const animations = typeof bs.getAnimations === "function"
+          ? bs.getAnimations({ subtree: true }).filter(a => Number.isFinite(a.effect?.getComputedTiming?.().iterations ?? 1))
+          : [];
         const exitWait = animations.length > 0 && !reducedMotion && !skipped
           ? Promise.race([
               Promise.allSettled(animations.map(a => a.finished)),
-              new Promise(r => setTimeout(r, 620)),
+              new Promise(r => setTimeout(r, 760)),
             ])
-          : new Promise(r => setTimeout(r, reducedMotion || skipped ? 140 : 580));
+          : new Promise(r => setTimeout(r, reducedMotion || skipped ? 200 : 700));
         exitWait.then(() => {
           bs.classList.add("hidden");
           bs.remove();
           cb && cb();
         });
       };
-      setTimeout(startExit, reducedMotion || skipped ? 60 : 320);
+      setTimeout(startExit, reducedMotion || skipped ? 50 : 280);
     };
     // Never let the boot overlay strand the app if an animation callback fails.
     failsafe = setTimeout(() => finish(true), 20000);
@@ -1295,7 +1299,7 @@ ${e}\u26A0 Note: ${state.model} is not a vision model. Switch to llava or moondr
       bt.appendChild(line);
       requestAnimationFrame(() => line.classList.add("visible"));
       index += 1;
-      if (fill) fill.style.width = `${Math.round((index / lines.length) * 100)}%`;
+      if (fill) fill.style.setProperty("--boot-progress", String(index / lines.length));
       stepTimer = setTimeout(next, reducedMotion ? 60 : 340);
     };
     stepTimer = setTimeout(next, reducedMotion ? 40 : 280);

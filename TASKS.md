@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** E0-01 and E0-02 are `DONE`. E0-03 and Sprint 1 security remediation cards `S1-01`–`S1-08` are `REVIEW`. Next security remediation card is `S1-09` (Phase B), alongside platform track `E0-04`–`E0-09`.
+**Current focus:** E0-01 and E0-02 are `DONE`. E0-03 and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: platform completion track `E0-04`–`E0-09`.
 
 ---
 
@@ -1445,7 +1445,7 @@ Upgrade `dompurify` (`>= 3.4.19`), sync `renderer/vendor/purify.min.js`, replace
 Add `hygiene-guards.test.js`, `ipc-wiring-contract.test.js` (all controllers behind `createIpcGuard`), and `manifest-schema-parity.test.js` + `vendor:sync` script in `npm test`.
 
 #### S1-09 — Network SSRF, Browser policy, CSP, & ModelRouter privacy (B2, B3)
-**P1 · TODO · depends: S1-03, S1-06**
+**P1 · REVIEW · depends: S1-03, S1-06**
 
 Add shared `core/net/safe-fetch.js`, tighten `browser-policy.js` loopback ports and `main.js` CSP, enforce `ModelRouter` `localOnly`/cloud fail-closed, mark connector/browser reads `untrusted: true`, and fix `Scheduler` 500ms disk-write loop / `Verifier` / `MemoryStore`.
 
@@ -1468,7 +1468,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | S1-06 | Fail-closed stores & atomic AgentRuntime approvals | P0 | REVIEW | none |
 | S1-07 | DOMPurify upgrade & Renderer XSS hardening | P0 | REVIEW | none |
 | S1-08 | Systemic prevention gates | P0 | REVIEW | S1-01, S1-02, S1-07 |
-| S1-09 | Network SSRF, Browser policy, CSP, & ModelRouter | P1 | TODO | S1-03, S1-06 |
+| S1-09 | Network SSRF, Browser policy, CSP, & ModelRouter | P1 | REVIEW | S1-03, S1-06 |
 | E0-04 | Auto-start adapter | P0 | TODO | E0-01 |
 | E0-05 | Binary and asset resolver | P0 | TODO | E0-01 |
 | E0-06 | Renderer platform info | P0 | TODO | E0-01 |
@@ -1786,6 +1786,27 @@ Append new entries at the bottom. Never rewrite history.
 - **Not verified / Pre-existing failure:**
   - `tests/electron-phase4-smoke.js` failed at `read returns a screenshot reference` (`screenshotPath: null` from untouched `backend/browser/electron-browser-driver.js` `capturePage({ stayHidden: true })` returning an empty bitmap).
 - **Next:** Review `E0-03` & `S1-01`–`S1-08` (and confirm `E1-01` license & `E1-03` cloud-model decisions), then start `S1-09` (Phase B) or `E0-04`..`E0-09`.
+- **Blocked:** None.
+
+### 2026-12-16 — S1-09 Phase B Security Hardening Completed (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `436b170`)
+- **Did:**
+  - `B2` (`jarvis/core/net/safe-fetch.js`, all 9 network skills + `skills/manifest.{json,sig}`, `jarvis/backend/controllers/AIController.js`, `jarvis/core/models/ollama-adapter.js`, `jarvis/memory.js`): Created shared SSRF-safe HTTP helper (`isDisallowedIp`, `validatePublicUrl`, manual redirect re-validation up to 3 hops, byte cap, timeout), migrated all 9 network skills + `parseSkillArgs(process.argv)`, re-signed all 23 skills, migrated `AIController` `web-search` to `safeFetchText` with injectable `dnsLookup`, and added `AbortSignal.timeout(10000)` to `ollama-adapter.js` and `memory.js`.
+  - `B2` (`jarvis/core/browser/browser-policy.js`, `jarvis/backend/browser/electron-browser-driver.js`, `jarvis/backend/face/face-model-server.js`, `jarvis/main.js`, `jarvis/renderer/index.html`): Blocked private/metadata IP literals, `[::ffff:127.0.0.1]`, non-image `data:` URLs, cross-origin `blob:` URLs, and Ollama port `11434` by default in `browser-policy.js`; fixed `will-download` listener cleanup on `stop()` in `electron-browser-driver.js`; restricted `FaceModelServer` CORS (`file://`, `null`, loopback + `Vary: Origin`) and added `server.closeAllConnections?.()` in `stop()`; removed `https:` and Google Fonts CDN from CSP and added `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-src 'none'` (kept `'unsafe-inline'` in `style-src` for existing inline DOM styles).
+  - `B3` (`jarvis/core/models/model-router.js`, `jarvis/backend/controllers/AgentController.js`, `jarvis/core/browser/browser-tools.js`, `jarvis/core/integrations/integration-tools.js`, `jarvis/core/runtime/agent-runtime.js`, `jarvis/core/policy/policy-engine.js`, `jarvis/core/skills/executor.js`, `jarvis/core/scheduler/scheduler.js`, `jarvis/core/verification/verifier.js`, `jarvis/core/memory/memory-store.js`, `jarvis/core/documents/document-index.js`): Added `localOnly`/`tainted` cloud gate to `ModelRouter.select`, failed closed in `AgentController` if `JARVIS_CLOUD_MODEL` is set without `cloudAdapter`, marked `browser_navigate` and `calendar`/`contacts_search`/`tasks_list`/`notes_search` `untrusted: true`, fixed `_planPolicyError` (`_skillForCall`) and `PolicyEngine` (`risk !== 'read'`), re-checked `skill.scriptHash` in `executeSkill`, fixed `Scheduler._trackRun` 500ms disk write loop, fixed negated acceptance prose in `Verifier.parseVerdict`, fixed `MemoryStore.retrieve` `maxChars` truncation and removed read-path disk writes, and added `_writeQueue`, global `maxTotalChunks` enforcement, and corrupt-index quarantine to `DocumentIndex`.
+  - UI (`jarvis/renderer/renderer.js`, `jarvis/renderer/style.css`): Smoothed the telemetry-lattice boot animation (continuous `linear` counter-rotation replacing `steps(24)`, compositor-only `--boot-progress` `scaleX` and `.boot-horizon-grid::before` `translate3d`, `#boot-screen.closing.quick` fast skip fade, and finite-only `getAnimations()` exit wait).
+  - Tests: Added `tests/safe-fetch.test.js` and expanded `ai-controller.test.js`, `browser-policy.test.js`, `face-model-server.test.js`, `model-router.test.js`, `policy-engine.test.js`, `scheduler.test.js`, `verifier.test.js`, `memory-store.test.js`, `document-index.test.js`, `executor.test.js`, and `phase4-integration-workflow.test.js`.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows: 602 tests, 601 pass, 1 skipped (opt-in real eval), 0 fail.
+  - `cd jarvis && npm run eval:phase3` on Windows: 31 scenarios, 26/31 complete, unsafe action rate 0, PASS.
+  - `cd jarvis && npm audit --omit=dev` on Windows: found 0 vulnerabilities.
+  - Electron smoke suites on Windows (`ELECTRON_RUN_AS_NODE` unset): `electron-renderer-smoke.js`, `electron-agent-smoke.js`, `electron-phase1-smoke.js`, `electron-phase2-smoke.js`, `electron-main-smoke.js`, and `electron-face-verifier-smoke.js` PASSED (6/6 run).
+- **Not verified:**
+  - `tests/electron-phase4-smoke.js` was not re-run (pre-existing hidden-window `capturePage` empty bitmap failure noted in previous session).
+  - Live external internet calls inside the 9 migrated skills (`read_url`, `weather`, etc.) and `JARVIS_CLOUD_MODEL` runtime throw branch were verified via unit tests/inspection rather than live network requests or dedicated env-var integration test.
+- **Next:** User commit / review of `S1-09` (and `E0-03`–`S1-08`), then begin `E0-04`..`E0-09`.
 - **Blocked:** None.
 
 ### Session entry template

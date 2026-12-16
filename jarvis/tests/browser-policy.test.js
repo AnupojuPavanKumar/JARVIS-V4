@@ -73,6 +73,27 @@ test('subresources stay on the page origin and cannot reach loopback from the we
     pageUrl: externalPage,
     allowedOrigins: origins,
   }).ok, true);
+  assert.equal(isSubresourceAllowed('data:text/html,<script>alert(1)</script>', {
+    pageUrl: externalPage,
+    allowedOrigins: origins,
+  }).ok, false);
+  assert.equal(isSubresourceAllowed('data:image/svg+xml;base64,AA==', {
+    pageUrl: externalPage,
+    allowedOrigins: origins,
+  }).ok, false);
+  assert.equal(isSubresourceAllowed('blob:https://evil.com/123', {
+    pageUrl: externalPage,
+    allowedOrigins: origins,
+  }).ok, false);
+  assert.equal(isSubresourceAllowed('http://169.254.169.254/latest/meta-data/', {
+    pageUrl: 'http://127.0.0.1:43210/index.html',
+    allowedOrigins: origins,
+  }).ok, false);
+  assert.equal(isSubresourceAllowed('http://127.0.0.1:11434/api/tags', {
+    pageUrl: 'http://127.0.0.1:43210/index.html',
+    allowedOrigins: origins,
+  }).ok, false);
+  assert.equal(isNavigationAllowed('http://[::ffff:127.0.0.1]/', origins).ok, false);
 });
 
 test('audit URLs drop credentials, query strings, and fragments', () => {

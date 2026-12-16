@@ -1,4 +1,5 @@
-const https = require('https');
+const { safeFetchJson } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
 
 // WMO Weather Interpretation Codes → human-readable descriptions
 const WMO_CODES = {
@@ -13,22 +14,11 @@ const WMO_CODES = {
     95: 'Thunderstorm', 96: 'Thunderstorm with hail', 99: 'Thunderstorm with heavy hail'
 };
 
-function fetchJson(url) {
-    return new Promise((resolve, reject) => {
-        const options = { headers: { 'User-Agent': 'JARVIS-Skill/1.0', 'Accept': 'application/json' } };
-        https.get(url, options, (res) => {
-            // Follow redirects
-            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-                return fetchJson(res.headers.location).then(resolve).catch(reject);
-            }
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
-                try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-            });
-        }).on('error', reject);
+async function fetchJson(url) {
+    const { data } = await safeFetchJson(url, {
+        headers: { 'User-Agent': 'JARVIS-Skill/1.0', 'Accept': 'application/json' }
     });
+    return data;
 }
 
 async function geocodeLocation(location) {
@@ -46,8 +36,11 @@ async function geocodeLocation(location) {
 }
 
 async function runWeather() {
-    const args = process.argv[2] ? JSON.parse(process.argv[2]) : {};
-    const locationArg = (args.location || '').trim();
+    const parsed = parseSkillArgs(process.argv);
+    if (!parsed.ok) {
+        return console.log(JSON.stringify({ ok: false, skill: 'weather', error: parsed.error }));
+    }
+    const locationArg = String(parsed.args.location || '').trim();
 
     try {
         let lat, lon, locationLabel;

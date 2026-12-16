@@ -288,3 +288,36 @@ test('timezone-aware daily and weekly schedules compute real local times', () =>
     enabled: true, start: '22:00', end: '07:00', timeZone: 'UTC',
   }), false);
 });
+
+test('scheduler _trackRun saves jobs only once per waiting_approval transition', async () => {
+  const dir = tempDir();
+  try {
+    let clock = 1000;
+    let pollCalls = 0;
+    const scheduler = new Scheduler({
+      baseDir: dir,
+      now: () => clock,
+      getTask: async () => {
+        pollCalls += 1;
+        return { id: 'task_1', status: pollCalls >= 4 ? 'completed' : 'waiting_approval' };
+      },
+    });
+    await scheduler.init();
+    let saves = 0;
+    const origSave = scheduler.saveJobs.bind(scheduler);
+    scheduler.saveJobs = async () => {
+      saves += 1;
+      return origSave();
+    };
+    const job = { id: 'job_1', name: 'j', active: true };
+    const run = { id: 'run_1', jobId: 'job_1', taskId: 'task_1', status: 'running' };
+    scheduler.jobs.push(job);
+    scheduler.runs.push(run);
+    scheduler._trackRun(job, run);
+    await Promise.all([...scheduler._trackers]);
+    assert.ok(pollCalls >= 4);
+    assert.equal(saves, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

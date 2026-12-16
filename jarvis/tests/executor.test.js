@@ -144,6 +144,14 @@ test('rejects unsupported skill types and oversized arguments', async () => {
     });
     assert.equal(oversized.ok, false);
     assert.match(oversized.error, /exceed/);
+
+    const tampered = await executeSkill({
+      skill: { id: 'echo', type: 'js', script: 'echo.js', scriptHash: '0'.repeat(64) },
+      args: { text: 'hi' },
+      skillsDir: dir,
+    });
+    assert.equal(tampered.ok, false);
+    assert.match(tampered.error, /hash mismatch/i);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

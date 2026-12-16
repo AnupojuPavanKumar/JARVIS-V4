@@ -79,6 +79,7 @@ class OllamaAdapter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: this.model }),
+        signal: AbortSignal.timeout(10000),
       });
     } catch (error) {
       throw new Error(`Ollama capability probe failed: ${error.message}`);

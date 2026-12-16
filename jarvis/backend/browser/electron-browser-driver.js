@@ -72,6 +72,7 @@ class ElectronBrowserDriver {
     this.elementIds = new Set();
     this.blockedRequestKeys = new Set();
     this._configuredSession = null;
+    this._willDownloadHandler = null;
   }
 
   _audit(action, detail, verdict = 'ALLOWED') {
@@ -120,10 +121,14 @@ class ElectronBrowserDriver {
 
     browserSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     browserSession.setPermissionCheckHandler(() => false);
-    browserSession.on('will-download', event => {
-      event.preventDefault();
-      this._audit('BROWSER_DOWNLOAD_BLOCKED', 'download prevented', 'DENY');
-    });
+    if (!this._willDownloadHandler) {
+      this._willDownloadHandler = event => {
+        event.preventDefault();
+        this._audit('BROWSER_DOWNLOAD_BLOCKED', 'download prevented', 'DENY');
+      };
+    }
+    browserSession.removeListener('will-download', this._willDownloadHandler);
+    browserSession.on('will-download', this._willDownloadHandler);
 
     browserSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
       const isMainFrame = details.resourceType === 'mainFrame';
@@ -483,6 +488,9 @@ class ElectronBrowserDriver {
     }
 
     if (this.browserSession) {
+      if (this._willDownloadHandler) {
+        try { this.browserSession.removeListener('will-download', this._willDownloadHandler); } catch { /* best effort */ }
+      }
       try { await this.browserSession.clearStorageData(); } catch { /* best effort */ }
       try { await this.browserSession.clearCache(); } catch { /* best effort */ }
       this.browserSession = null;

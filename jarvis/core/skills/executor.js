@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -83,6 +84,28 @@ function executeSkill({
       error: resolved.error,
       elapsed: now() - startedAt,
     });
+  }
+
+  if (typeof skill.scriptHash === 'string' && skill.scriptHash) {
+    let actualHash;
+    try {
+      actualHash = crypto.createHash('sha256').update(fs.readFileSync(resolved.scriptPath)).digest('hex');
+    } catch {
+      return Promise.resolve({
+        ok: false,
+        skill: skill.id,
+        error: 'Skill script could not be read before execution',
+        elapsed: now() - startedAt,
+      });
+    }
+    if (actualHash !== skill.scriptHash) {
+      return Promise.resolve({
+        ok: false,
+        skill: skill.id,
+        error: 'Skill script hash mismatch before execution',
+        elapsed: now() - startedAt,
+      });
+    }
   }
 
   let argsStr;

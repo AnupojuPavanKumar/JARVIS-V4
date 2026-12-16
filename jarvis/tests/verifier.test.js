@@ -19,6 +19,8 @@ test('parses accept and reject verdicts', () => {
   });
   assert.equal(parseVerdict({ verdict: 'reject', reason: 'bad' }, '').accepted, false);
   assert.equal(parseVerdict(null, 'REJECTED: invented values').accepted, false);
+  assert.equal(parseVerdict(null, 'I cannot accept this answer').accepted, false);
+  assert.equal(parseVerdict(null, 'Will not pass verification').accepted, false);
   assert.equal(parseVerdict(null, 'ACCEPTED').accepted, true);
   assert.equal(parseVerdict(null, 'unclear').accepted, false);
 });

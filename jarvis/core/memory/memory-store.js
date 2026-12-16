@@ -577,28 +577,24 @@ class MemoryStore {
         ? `${entry.record.text.slice(0, Math.max(0, remaining - 1))}…`
         : entry.record.text;
       if (!text) continue;
-      selected.push(clone(entry.record));
+      const item = clone(entry.record);
+      item.text = text;
+      selected.push(item);
+      entry.record.lastUsedAt = at;
       used += prefix.length + text.length + 1;
     }
 
-    if (selected.length > 0) {
-      await this._withWrite(async () => {
-        const ids = new Set(selected.map(record => record.id));
-        for (const record of this.records) {
-          if (ids.has(record.id)) record.lastUsedAt = at;
-        }
-      });
-    }
-
     const lines = selected.map(record => `- [${record.type}] ${record.text}`);
+    const context = selected.length > 0 ? `${header}${lines.join('\n')}${footer}` : '';
+    const actualUsed = context.length;
     return {
       records: selected,
-      context: selected.length > 0 ? `${header}${lines.join('\n')}${footer}` : '',
-      chars: selected.length > 0 ? used : 0,
+      context,
+      chars: actualUsed,
       budget: {
         maxChars: budget,
         maxRecords: countLimit,
-        usedChars: selected.length > 0 ? used : 0,
+        usedChars: actualUsed,
       },
     };
   }

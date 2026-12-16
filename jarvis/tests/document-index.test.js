@@ -151,3 +151,27 @@ test('rejects invalid scopes, files, and unknown folders', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('enforces global maxTotalChunks across folders and quarantines corrupt index on init', async () => {
+  const root = tempDir();
+  const f1 = path.join(root, 'f1');
+  const f2 = path.join(root, 'f2');
+  const baseDir = path.join(root, 'index');
+  try {
+    write(path.join(f1, 'a.md'), '# A\n' + 'alpha\n'.repeat(120));
+    write(path.join(f2, 'b.md'), '# B\n' + 'beta\n'.repeat(120));
+    const index = new DocumentIndex({ baseDir, maxTotalChunks: 1, maxChunksPerFile: 1, now: () => NOW });
+    await index.init();
+    await index.addFolder(f1, 'work');
+    const second = await index.addFolder(f2, 'work');
+    assert.equal(second.truncated, true);
+    assert.ok(second.chunkCount <= 1);
+
+    const corruptIndex = new DocumentIndex({ baseDir: path.join(root, 'bad-index'), now: () => NOW });
+    fs.mkdirSync(path.join(root, 'bad-index'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'bad-index', 'index.json'), '{bad json');
+    await assert.rejects(() => corruptIndex.init(), /corrupt/i);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

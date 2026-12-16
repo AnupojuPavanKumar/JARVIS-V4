@@ -79,6 +79,7 @@ function makeHarness({
       voicePolicy: null,
       httpClient: httpClient || { request() { throw new Error('unexpected httpClient'); } },
       fetchImpl: fetchImpl || (async () => { throw new Error('unexpected fetch'); }),
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
       enableTelemetry: false,
     });
   } finally {

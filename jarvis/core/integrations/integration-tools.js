@@ -28,7 +28,7 @@ function createIntegrationTools({ service } = {}) {
       name: 'Calendar',
       description: 'Read the user\'s fixture calendar. action=list returns events in a date range; action=availability returns open work-hour slots for a date.',
       risk: 'read',
-      untrusted: false,
+      untrusted: true,
       params: {
         action: { type: 'string', enum: ['list', 'availability'], required: true },
         from: { type: 'string', required: false, description: 'Range start ISO date for list.' },
@@ -44,6 +44,7 @@ function createIntegrationTools({ service } = {}) {
           return {
             ok: true,
             result,
+            taint: true,
             summaryText: args.action === 'availability'
               ? `Found ${count} available slot(s).`
               : `Found ${count} calendar event(s).`,
@@ -141,7 +142,7 @@ function createIntegrationTools({ service } = {}) {
       name: 'Search Contacts',
       description: 'Resolve people and their relationships from the fixture contacts directory.',
       risk: 'read',
-      untrusted: false,
+      untrusted: true,
       params: {
         query: { type: 'string', required: false, description: 'Name, email, or relationship text.' },
         limit: { type: 'number', required: false, description: 'Maximum contacts, 1-10.' },
@@ -149,7 +150,7 @@ function createIntegrationTools({ service } = {}) {
       async execute(args) {
         try {
           const result = await service.searchContacts(args);
-          return { ok: true, result, summaryText: `Found ${result.length} contact(s).` };
+          return { ok: true, result, taint: true, summaryText: `Found ${result.length} contact(s).` };
         } catch (error) {
           return errorResult(error);
         }
@@ -160,7 +161,7 @@ function createIntegrationTools({ service } = {}) {
       name: 'List Tasks',
       description: 'List fixture tasks, optionally filtered by pending or completed status.',
       risk: 'read',
-      untrusted: false,
+      untrusted: true,
       params: {
         status: { type: 'string', enum: ['pending', 'completed'], required: false },
         limit: { type: 'number', required: false, description: 'Maximum tasks, 1-50.' },
@@ -168,7 +169,7 @@ function createIntegrationTools({ service } = {}) {
       async execute(args) {
         try {
           const result = await service.listTasks(args);
-          return { ok: true, result, summaryText: `Found ${result.length} task(s).` };
+          return { ok: true, result, taint: true, summaryText: `Found ${result.length} task(s).` };
         } catch (error) {
           return errorResult(error);
         }
@@ -207,7 +208,7 @@ function createIntegrationTools({ service } = {}) {
       name: 'Search Notes',
       description: 'Search the user\'s fixture notes and return matching note bodies.',
       risk: 'read',
-      untrusted: false,
+      untrusted: true,
       params: {
         query: { type: 'string', required: false, description: 'Text to search for.' },
         limit: { type: 'number', required: false, description: 'Maximum notes, 1-10.' },
@@ -215,7 +216,7 @@ function createIntegrationTools({ service } = {}) {
       async execute(args) {
         try {
           const result = await service.searchNotes(args);
-          return { ok: true, result, summaryText: `Found ${result.length} note(s).` };
+          return { ok: true, result, taint: true, summaryText: `Found ${result.length} note(s).` };
         } catch (error) {
           return errorResult(error);
         }

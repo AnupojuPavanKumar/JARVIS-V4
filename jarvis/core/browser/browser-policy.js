@@ -4,6 +4,9 @@
 // of Electron dependencies so the URL boundary can be unit-tested without a
 // running browser.
 
+const net = require('net');
+const { isDisallowedIp } = require('../net/safe-fetch');
+
 const DEFAULT_ALLOWED_ORIGINS = Object.freeze([
   'http://127.0.0.1',
   'http://localhost',
@@ -11,9 +14,21 @@ const DEFAULT_ALLOWED_ORIGINS = Object.freeze([
 ]);
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const BLOCKED_LOOPBACK_PORTS = new Set([11434]);
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i;
 
 function normalizeHost(hostname) {
-  return String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+}
+
+function isBlockedPrivateLiteral(hostname) {
+  const host = normalizeHost(hostname);
+  return net.isIP(host) !== 0 && isDisallowedIp(host);
+}
+
+function isBlockedLoopbackPort(url, allowedOrigins) {
+  const port = url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80);
+  return BLOCKED_LOOPBACK_PORTS.has(port) && !allowedOrigins.includes(url.origin);
 }
 
 function isLoopbackHost(hostname) {
@@ -82,12 +97,17 @@ function isNavigationAllowed(rawUrl, allowedOrigins = DEFAULT_ALLOWED_ORIGINS) {
   const url = parsed.url;
 
   // Loopback origins are port-agnostic so local fixtures can bind an ephemeral
-  // port, but only when the allowlist actually contains a loopback origin.
+  // port, but only when the allowlist actually contains a loopback origin and
+  // not for internal control ports like Ollama unless explicitly allowlisted.
   if (isLoopbackHost(url.hostname)) {
-    if (!hasLoopbackOrigin(origins)) {
+    if (!hasLoopbackOrigin(origins) || isBlockedLoopbackPort(url, origins)) {
       return { ok: false, error: 'Loopback navigation is not allowed' };
     }
     return { ok: true, url: url.href, origin: url.origin };
+  }
+
+  if (isBlockedPrivateLiteral(url.hostname)) {
+    return { ok: false, error: `Disallowed private or reserved host: ${url.hostname}` };
   }
 
   if (!origins.includes(url.origin)) {
@@ -102,8 +122,24 @@ function isSubresourceAllowed(rawUrl, { pageUrl = null, allowedOrigins = DEFAULT
     return { ok: false, error: 'A resource URL is required' };
   }
 
+  const origins = Array.isArray(allowedOrigins) && allowedOrigins.length > 0
+    ? allowedOrigins
+    : DEFAULT_ALLOWED_ORIGINS;
   const lowered = rawUrl.toLowerCase();
-  if (lowered.startsWith('data:') || lowered.startsWith('blob:') || lowered === 'about:blank') {
+  if (lowered === 'about:blank') {
+    return { ok: true, url: rawUrl, origin: null };
+  }
+  if (lowered.startsWith('data:')) {
+    return SAFE_DATA_IMAGE_RE.test(rawUrl)
+      ? { ok: true, url: rawUrl, origin: null }
+      : { ok: false, error: 'Disallowed data: URL media type' };
+  }
+  if (lowered.startsWith('blob:')) {
+    const page = parseHttpUrl(pageUrl);
+    const inner = parseHttpUrl(rawUrl.slice(5));
+    if (!page.ok || !inner.ok || inner.url.origin !== page.url.origin) {
+      return { ok: false, error: 'Cross-origin blob URL blocked' };
+    }
     return { ok: true, url: rawUrl, origin: null };
   }
 
@@ -117,11 +153,15 @@ function isSubresourceAllowed(rawUrl, { pageUrl = null, allowedOrigins = DEFAULT
   const url = parsed.url;
   const pageOrigin = page.url;
 
-  // A local fixture may use another local port for its assets. An external
-  // page may never reach loopback services, which prevents a remote page from
-  // probing or sending requests to the user's local machine.
-  if (isLoopbackHost(pageOrigin.hostname) && isLoopbackHost(url.hostname)) {
+  if (isLoopbackHost(url.hostname)) {
+    if (!isLoopbackHost(pageOrigin.hostname) || isBlockedLoopbackPort(url, origins)) {
+      return { ok: false, error: `Loopback subresource blocked: ${url.origin}` };
+    }
     return { ok: true, url: url.href, origin: url.origin };
+  }
+
+  if (isBlockedPrivateLiteral(url.hostname)) {
+    return { ok: false, error: `Private or metadata host blocked: ${url.hostname}` };
   }
 
   if (url.origin === pageOrigin.origin) {

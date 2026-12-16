@@ -715,9 +715,11 @@ class Scheduler {
         }
         if (!task) continue;
         if (task.status === 'waiting_approval') {
-          run.status = 'waiting_approval';
-          job.lastRunStatus = 'waiting_approval';
-          await this.saveJobs();
+          if (run.status !== 'waiting_approval') {
+            run.status = 'waiting_approval';
+            job.lastRunStatus = 'waiting_approval';
+            await this.saveJobs();
+          }
           continue;
         }
         if (['completed', 'failed', 'cancelled', 'interrupted'].includes(task.status)) {

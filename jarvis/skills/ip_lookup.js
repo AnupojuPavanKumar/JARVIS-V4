@@ -1,30 +1,28 @@
-const https = require('https');
+const net = require('net');
+const { safeFetchJson } = require('../core/net/safe-fetch');
+const { parseSkillArgs } = require('../core/skills/path-confinement');
 
-function fetchJson(url) {
-    return new Promise((resolve, reject) => {
-        const options = {
-            headers: {
-                'User-Agent': 'JARVIS-Skill/1.0',
-                'Accept': 'application/json'
-            }
-        };
-        https.get(url, options, (res) => {
-            let data = '';
-            res.on('data', chunk => data += chunk);
-            res.on('end', () => {
-                if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
-                try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-            });
-        }).on('error', reject);
+async function fetchJson(url) {
+    const { data } = await safeFetchJson(url, {
+        headers: {
+            'User-Agent': 'JARVIS-Skill/1.0',
+            'Accept': 'application/json'
+        }
     });
+    return data;
 }
 
 async function runIpLookup() {
-    const args = process.argv[2] ? JSON.parse(process.argv[2]) : {};
-    const ip = (args.ip || '').trim();
+    const parsed = parseSkillArgs(process.argv);
+    if (!parsed.ok) {
+        return console.log(JSON.stringify({ ok: false, skill: 'ip_lookup', error: parsed.error }));
+    }
+    const ip = String(parsed.args.ip || '').trim();
+    if (ip && net.isIP(ip) === 0) {
+        return console.log(JSON.stringify({ ok: false, skill: 'ip_lookup', error: 'Invalid IP address.' }));
+    }
 
     // If no IP given, look up caller's own public IP
-    const target = ip || 'json';
     const url = ip
         ? `https://ipapi.co/${encodeURIComponent(ip)}/json/`
         : 'https://ipapi.co/json/';

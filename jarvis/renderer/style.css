@@ -3881,11 +3881,6 @@ html.font-xl{font-size:18px}
 
 /* --- Telemetry Lattice Boot Sequence --- */
 #boot-screen {
-  --boot-spring: linear(
-    0, 0.008 1.2%, 0.032 2.4%, 0.135 5%, 0.562 11.4%,
-    0.858 17.2%, 1.031 23.2%, 1.078 27.6%, 1.076 31.8%,
-    1.012 43.2%, 0.991 51.6%, 1.003 65.4%, 1
-  );
   position: fixed;
   inset: 0;
   z-index: 9998;
@@ -3898,17 +3893,21 @@ html.font-xl{font-size:18px}
     linear-gradient(135deg, rgba(0, 212, 255, 0.06) 0%, transparent 42%, rgba(0, 119, 255, 0.05) 100%),
     linear-gradient(180deg, #020810 0%, #010409 100%);
   opacity: 1;
-  transition: opacity 0.55s ease-out;
-}
-@supports not (animation-timing-function: linear(0, 1)) {
-  #boot-screen {
-    --boot-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
-  }
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
 }
 @starting-style {
   #boot-screen:not(.hidden) {
     opacity: 0;
   }
+}
+#boot-screen.closing {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
+}
+#boot-screen.closing.quick {
+  transition: opacity 0.18s ease-out;
 }
 #boot-screen.hidden {
   opacity: 0;
@@ -3923,15 +3922,22 @@ html.font-xl{font-size:18px}
 }
 .boot-horizon-grid {
   position: absolute;
-  inset: -12% -18% -38%;
+  inset: -24% -18% -48%;
   opacity: 0.42;
+  overflow: hidden;
+  mask-image: linear-gradient(180deg, transparent 5%, rgba(0, 0, 0, 0.85) 45%, transparent 95%);
+  transform: perspective(760px) rotateX(60deg) translate3d(0, 14%, 0);
+  transform-origin: 50% 60%;
+}
+.boot-horizon-grid::before {
+  content: "";
+  position: absolute;
+  inset: -48px 0 0;
   background-image:
     linear-gradient(to right, rgba(0, 212, 255, 0.075) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(0, 212, 255, 0.075) 1px, transparent 1px);
   background-size: 48px 48px;
-  mask-image: linear-gradient(180deg, transparent 5%, rgba(0, 0, 0, 0.85) 45%, transparent 95%);
-  transform: perspective(760px) rotateX(60deg) translate3d(0, 16%, 0);
-  transform-origin: 50% 60%;
+  will-change: transform;
 }
 .boot-scan-beam {
   position: absolute;
@@ -3942,6 +3948,7 @@ html.font-xl{font-size:18px}
   opacity: 0;
   background: linear-gradient(90deg, transparent 5%, var(--cyan-dim) 32%, #ecfaff 50%, var(--cyan-dim) 68%, transparent 95%);
   box-shadow: 0 0 22px var(--cyan-glow), 0 0 6px var(--cyan);
+  will-change: transform, opacity;
 }
 .boot-curtain {
   position: absolute;
@@ -3954,7 +3961,8 @@ html.font-xl{font-size:18px}
   border-width: 0;
   transform: translate3d(0, 0, 0);
   opacity: 0;
-  transition: transform 0.62s cubic-bezier(0.7, 0, 0.25, 1), opacity 0.45s ease-out;
+  transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 .boot-curtain-top {
   top: 0;
@@ -3965,24 +3973,24 @@ html.font-xl{font-size:18px}
   border-top-width: 1px;
 }
 #boot-screen.closing .boot-curtain-top {
-  opacity: 0.92;
+  opacity: 0.72;
   transform: translate3d(0, -104%, 0);
 }
 #boot-screen.closing .boot-curtain-bottom {
-  opacity: 0.92;
+  opacity: 0.72;
   transform: translate3d(0, 104%, 0);
 }
 #boot-screen.closing #boot-core-flash {
   opacity: 0;
-  transform: scale3d(1.045, 1.045, 1);
-  transition: opacity 0.42s ease-out, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: scale3d(1.035, 1.035, 1);
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1), transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #boot-screen.closing #boot-terminal,
 #boot-screen.closing .boot-progress-wrap,
 #boot-screen.closing .boot-frame {
   opacity: 0;
-  transform: translate3d(0, 10px, 0);
-  transition: opacity 0.3s ease-out, transform 0.35s ease-out;
+  transform: translate3d(0, 8px, 0);
+  transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .boot-frame {
@@ -4244,8 +4252,8 @@ html.font-xl{font-size:18px}
   justify-content: space-between;
   gap: 12px;
   opacity: 0;
-  transform: translate3d(-10px, 0, 0);
-  transition: opacity 0.28s ease-out, transform 0.32s var(--boot-spring);
+  transform: translate3d(-8px, 0, 0);
+  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .boot-line.visible {
   opacity: 1;
@@ -4280,11 +4288,14 @@ html.font-xl{font-size:18px}
 }
 #boot-progress-fill {
   display: block;
-  width: 0;
+  width: 100%;
   height: 100%;
   background: linear-gradient(90deg, var(--blue), var(--cyan), #ffffff);
   box-shadow: 0 0 12px var(--cyan-glow);
-  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: left center;
+  transform: scaleX(var(--boot-progress, 0));
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 .boot-skip-hint {
   font-family: var(--font-mono);
@@ -4294,65 +4305,65 @@ html.font-xl{font-size:18px}
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .boot-horizon-grid {
-    animation: bootGridGlide 10s linear infinite;
+  .boot-horizon-grid::before {
+    animation: bootGridGlide 8s linear infinite;
   }
   .boot-top-block {
-    animation: bootTopDrop 0.65s var(--boot-spring) 0.08s both;
+    animation: bootTopDrop 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
   }
   .boot-top-glyph {
-    animation: bootGlyphPulse 2.6s ease-in-out infinite;
+    animation: bootGlyphPulse 3.2s ease-in-out infinite;
   }
   .boot-top-spine-beam {
-    animation: bootSpineSweep 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation: bootSpineSweep 2.6s ease-in-out infinite;
   }
   .boot-top-spine-beam-r {
     animation-direction: reverse;
   }
   .boot-top-meters > span {
-    animation: bootBarEq 0.85s ease-in-out infinite alternate;
+    animation: bootBarEq 1.05s ease-in-out infinite alternate;
     animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
   }
   .boot-scan-beam {
-    animation: bootBeamSweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) 0.1s 1 forwards;
+    animation: bootBeamSweep 2.8s cubic-bezier(0.22, 1, 0.36, 1) 0.08s 1 forwards;
   }
-  .boot-bracket-tl { animation: bootSnapTL 0.55s var(--boot-spring) 0.08s both; }
-  .boot-bracket-tr { animation: bootSnapTR 0.55s var(--boot-spring) 0.12s both; }
-  .boot-bracket-bl { animation: bootSnapBL 0.55s var(--boot-spring) 0.16s both; }
-  .boot-bracket-br { animation: bootSnapBR 0.55s var(--boot-spring) 0.2s both; }
+  .boot-bracket-tl { animation: bootSnapTL 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both; }
+  .boot-bracket-tr { animation: bootSnapTR 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both; }
+  .boot-bracket-bl { animation: bootSnapBL 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both; }
+  .boot-bracket-br { animation: bootSnapBR 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both; }
 
   .boot-tick {
     --stagger-time: 0.08s;
-    animation: bootTickPulse 1.8s ease-in-out infinite alternate;
+    animation: bootTickPulse 2.1s ease-in-out infinite alternate;
     animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
   }
   .boot-oct-outer {
     transform-origin: center;
-    animation: bootOctDraw 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both, bootOctFloat 6s ease-in-out 1s infinite alternate;
+    animation: bootOctDraw 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both, bootOctFloat 5.4s ease-in-out 1.1s infinite alternate;
   }
   .boot-oct-mid {
     transform-origin: center;
-    animation: bootLatticeStep 18s steps(24) infinite;
+    animation: bootLatticeStep 32s linear infinite reverse;
   }
-  .boot-chevron-n { animation: bootChevInN 0.6s var(--boot-spring) 0.3s both, bootChevHoldY 3.2s ease-in-out 1s infinite alternate; }
-  .boot-chevron-s { animation: bootChevInS 0.6s var(--boot-spring) 0.34s both, bootChevHoldYRev 3.2s ease-in-out 1s infinite alternate; }
-  .boot-chevron-w { animation: bootChevInW 0.6s var(--boot-spring) 0.38s both, bootChevHoldX 3.2s ease-in-out 1s infinite alternate; }
-  .boot-chevron-e { animation: bootChevInE 0.6s var(--boot-spring) 0.42s both, bootChevHoldXRev 3.2s ease-in-out 1s infinite alternate; }
+  .boot-chevron-n { animation: bootChevInN 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both, bootChevHoldY 3.6s ease-in-out 0.95s infinite alternate; }
+  .boot-chevron-s { animation: bootChevInS 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both, bootChevHoldYRev 3.6s ease-in-out 0.95s infinite alternate; }
+  .boot-chevron-w { animation: bootChevInW 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.32s both, bootChevHoldX 3.6s ease-in-out 0.95s infinite alternate; }
+  .boot-chevron-e { animation: bootChevInE 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both, bootChevHoldXRev 3.6s ease-in-out 0.95s infinite alternate; }
   .boot-diamond-frame {
-    animation: bootDiamondLock 0.7s var(--boot-spring) 0.24s both;
+    animation: bootDiamondLock 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
   }
   .boot-prism-core {
-    animation: bootPrismLock 0.7s var(--boot-spring) 0.36s both, bootPrismIdle 2.8s ease-in-out 1.1s infinite;
+    animation: bootPrismLock 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both, bootPrismIdle 3.2s ease-in-out 1.1s infinite;
   }
   .boot-equalizer > span {
-    animation: bootBarEq 0.9s ease-in-out infinite alternate;
+    animation: bootBarEq 1.05s ease-in-out infinite alternate;
     animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
   }
   .boot-name {
-    animation: bootWordmarkReveal 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+    animation: bootWordmarkReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
   }
   .boot-wordmark-rule {
-    animation: bootRuleExpand 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both;
+    animation: bootRuleExpand 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
   }
 
   /* Post-intro workspace reveal (top block & shell cascade) */
@@ -4360,20 +4371,20 @@ html.font-xl{font-size:18px}
     animation: topBarScan 6.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
   body.hud-entering #titlebar-brand {
-    animation: hudTopEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: hudTopEnter 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   body.hud-entering #top-left > *,
   body.hud-entering #top-center,
   body.hud-entering #top-right > * {
-    --stagger-time: 0.055s;
-    animation: hudTopItemIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    --stagger-time: 0.05s;
+    animation: hudTopItemIn 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
     animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
   }
   body.hud-entering #sidebar {
-    animation: hudSideEnter 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+    animation: hudSideEnter 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
   }
   body.hud-entering #workspace-body {
-    animation: hudBodyEnter 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+    animation: hudBodyEnter 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
   }
 
   @supports (animation-delay: calc(sibling-index() * 0.1s)) {
@@ -4388,8 +4399,10 @@ html.font-xl{font-size:18px}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #boot-screen {
+  #boot-screen,
+  #boot-screen.closing {
     transition-duration: 0.18s;
+    transition-delay: 0s;
   }
   #boot-screen.closing #boot-core-flash,
   #boot-screen.closing #boot-terminal,
@@ -4397,6 +4410,9 @@ html.font-xl{font-size:18px}
   #boot-screen.closing .boot-frame {
     transform: none;
     transition-duration: 0.15s;
+  }
+  #boot-progress-fill {
+    transition-duration: 0.12s;
   }
   .boot-line {
     opacity: 1;
@@ -4406,8 +4422,8 @@ html.font-xl{font-size:18px}
 }
 
 @keyframes bootGridGlide {
-  from { background-position: 0 0, 0 0; }
-  to { background-position: 0 48px, 0 48px; }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 48px, 0); }
 }
 @keyframes bootBeamSweep {
   0% { opacity: 0; transform: translate3d(0, 0, 0); }
@@ -4499,8 +4515,10 @@ html.font-xl{font-size:18px}
   50% { transform: scale(1.16); opacity: 1; }
 }
 @keyframes bootSpineSweep {
-  from { transform: translate3d(-110%, 0, 0); }
-  to { transform: translate3d(260%, 0, 0); }
+  0% { opacity: 0; transform: translate3d(-110%, 0, 0); }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(260%, 0, 0); }
 }
 @keyframes bootOctFloat {
   from { transform: scale(1); }

@@ -722,7 +722,7 @@ class AgentRuntime {
 
     for (const step of plan) {
       if (!step.tool) continue;
-      const tool = this._toolManifest.get(step.tool);
+      const tool = this._skillForCall({ tool: step.tool });
       const risk = tool?.risk || 'read';
       if (risk !== 'read') {
         return `Plan step ${step.id} uses ${step.tool} (${risk}), but this background task has no approval channel`;

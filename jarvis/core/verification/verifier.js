@@ -58,7 +58,10 @@ function parseVerdict(raw, text) {
   }
 
   const value = typeof text === 'string' ? text.toLowerCase() : '';
-  if (/\breject(ed)?\b|\bfail(ed)?\b/.test(value)) {
+  if (
+    /\breject(ed)?\b|\bfail(ed)?\b/.test(value)
+    || /\b(?:not|cannot|can't|won't|never|unable to|refuse to|fail(?:s|ed)? to|do not|don't)\s+(?:be\s+)?(?:accept(?:ed)?|pass(?:ed)?)\b/.test(value)
+  ) {
     return { accepted: false, reason: 'Verifier rejected the result', guidance: '' };
   }
   if (/\baccept(ed)?\b|\bpass(ed)?\b/.test(value)) {
