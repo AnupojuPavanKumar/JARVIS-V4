@@ -1,9 +1,38 @@
-﻿// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // JARVIS â€” Preload Script
 // Safely exposes IPC APIs to renderer via contextBridge
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 const { contextBridge, ipcRenderer } = require('electron');
+
+const FALLBACK_PLATFORM_INFO = Object.freeze({
+  id: 'unknown',
+  supported: false,
+  capabilities: Object.freeze({}),
+  defaultShell: 'sh',
+  defaultShellLabel: 'Shell',
+  scriptLanguages: Object.freeze(['python', 'bash']),
+});
+
+function readPlatformInfo(argv = process.argv) {
+  const prefix = '--jarvis-platform-info=';
+  const entry = Array.isArray(argv) ? argv.find(arg => typeof arg === 'string' && arg.startsWith(prefix)) : null;
+  if (!entry) return FALLBACK_PLATFORM_INFO;
+  try {
+    const parsed = JSON.parse(Buffer.from(entry.slice(prefix.length), 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed !== 'object') return FALLBACK_PLATFORM_INFO;
+    return Object.freeze({
+      id: typeof parsed.id === 'string' ? parsed.id : 'unknown',
+      supported: parsed.supported === true,
+      capabilities: Object.freeze({ ...(parsed.capabilities && typeof parsed.capabilities === 'object' ? parsed.capabilities : {}) }),
+      defaultShell: typeof parsed.defaultShell === 'string' ? parsed.defaultShell : 'sh',
+      defaultShellLabel: typeof parsed.defaultShellLabel === 'string' ? parsed.defaultShellLabel : 'Shell',
+      scriptLanguages: Object.freeze(Array.isArray(parsed.scriptLanguages) ? parsed.scriptLanguages.slice(0, 6) : ['python', 'bash']),
+    });
+  } catch {
+    return FALLBACK_PLATFORM_INFO;
+  }
+}
 
 // Visibility is observed by more than one renderer module (lock screen and the
 // local voice loop). Use a single IPC subscription and fan out to each caller
@@ -25,6 +54,7 @@ function subscribeAppVisibility(callback) {
 }
 
 contextBridge.exposeInMainWorld('jarvis', {
+  platformInfo: readPlatformInfo(),
 
   // â”€â”€â”€ Window Controls â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   minimize: ()    => ipcRenderer.send('win-minimize'),

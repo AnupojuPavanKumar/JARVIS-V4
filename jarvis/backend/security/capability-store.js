@@ -19,7 +19,7 @@ const RAW_CAPABILITIES = {
     ttlMs: 30 * MINUTE,
     oneShot: false,
     requestable: true,
-    dataAccess: 'Runs commands as your Windows user in the app workspace. Command output can contain local files and system information. Dangerous commands still require a separate confirmation.',
+    dataAccess: 'Runs commands as your local OS user in the app workspace. Command output can contain local files and system information. Dangerous commands still require a separate confirmation.',
     durationLabel: 'up to 30 minutes; ends on lock, hide, reload, crash, or quit',
   },
   'screen-capture': {

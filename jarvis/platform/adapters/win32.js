@@ -1,74 +1,21 @@
 'use strict';
 
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn: defaultSpawn } = require('node:child_process');
 
-const { appAssetPath } = require('../../backend/asar-paths');
 const { createAppLauncher } = require('../apps');
+const { createAutostartAdapter } = require('../autostart');
+const { createPathResolver } = require('../binaries');
 const { createCapabilities } = require('../contract');
 const { createWindowsProcesses } = require('../processes');
 const { createShell } = require('../shell');
-
-const AUTOSTART_ARG = '--jarvis-autostart';
-const HIDDEN_ARG = '--jarvis-hidden';
-
-const BUNDLED_BINARIES = Object.freeze({
-  piper: Object.freeze(['bin', 'piper', 'piper', 'piper.exe']),
-  whisper: Object.freeze(['bin', 'whisper', 'whisper-cli.exe']),
-  'whisper-cli': Object.freeze(['bin', 'whisper', 'whisper-cli.exe']),
-});
 
 function errorMessage(error) {
   const message = error instanceof Error ? error.message : String(error);
   return message.slice(0, 300);
 }
-
-function normalizeProcessName(value) {
-  const raw = String(value || '').trim().toLowerCase();
-  const base = raw.split(/[\\/]/).pop() || '';
-  return base.replace(/\.exe$/i, '');
-}
-
-function isFile(filePath) {
-  if (!filePath) return false;
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch (_) {
-    return false;
-  }
-}
-
-function resolveOnPath(executable, env) {
-  const source = env && typeof env === 'object' ? env : {};
-  const pathValue = typeof source.PATH === 'string'
-    ? source.PATH
-    : (typeof source.Path === 'string' ? source.Path : '');
-  if (!pathValue) return null;
-  for (const directory of pathValue.split(';')) {
-    if (!directory) continue;
-    const candidate = path.join(directory, executable);
-    if (isFile(candidate)) return candidate;
-  }
-  return null;
-}
-
-function hashFile(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256');
-    const stream = fs.createReadStream(filePath);
-    stream.on('error', reject);
-    stream.on('data', chunk => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-  });
-}
-
-
-
-
-
 
 function readAppPath(app, name) {
   if (!app || typeof app.getPath !== 'function') {
@@ -79,33 +26,6 @@ function readAppPath(app, name) {
     throw new Error(`app.getPath('${name}') returned no path`);
   }
   return value;
-}
-
-function resolveBundledPath(app, segments) {
-  if (!app || typeof app.getAppPath !== 'function') return '';
-  const appPath = app.getAppPath();
-  if (typeof appPath !== 'string' || appPath.length === 0) return '';
-  return appAssetPath(appPath, segments);
-}
-
-function loginItemArgs(app) {
-  const args = [];
-  if (app.isPackaged !== true && typeof app.getAppPath === 'function') {
-    const appPath = app.getAppPath();
-    if (typeof appPath === 'string' && appPath.length > 0) args.push(appPath);
-  }
-  args.push(AUTOSTART_ARG);
-  return args;
-}
-
-function loginItemOptions(app, processHandle) {
-  if (!processHandle || typeof processHandle.execPath !== 'string' || processHandle.execPath.length === 0) {
-    return null;
-  }
-  return {
-    path: processHandle.execPath,
-    args: loginItemArgs(app),
-  };
 }
 
 /**
@@ -240,131 +160,23 @@ function createWin32Platform({
     openPath: shell && typeof shell.openPath === 'function'
       ? target => shell.openPath(target)
       : null,
+    openExternal: shell && typeof shell.openExternal === 'function'
+      ? target => shell.openExternal(target)
+      : null,
   });
 
-  const autostart = Object.freeze({
-    async set(enabled) {
-      if (typeof enabled !== 'boolean') {
-        return { ok: false, reason: 'enabled must be a boolean' };
-      }
-      if (typeof app.setLoginItemSettings !== 'function') {
-        return { ok: false, reason: 'login item settings are unavailable' };
-      }
-      const options = loginItemOptions(app, processHandle);
-      if (!options) {
-        return { ok: false, reason: 'process.execPath is unavailable' };
-      }
-      try {
-        app.setLoginItemSettings({
-          openAtLogin: enabled,
-          enabled,
-          ...options,
-        });
-        return { ok: true };
-      } catch (error) {
-        return { ok: false, reason: errorMessage(error) };
-      }
-    },
-    async get() {
-      if (typeof app.getLoginItemSettings !== 'function') {
-        return { enabled: false, reason: 'login item settings are unavailable' };
-      }
-      const options = loginItemOptions(app, processHandle);
-      if (!options) {
-        return { enabled: false, reason: 'process.execPath is unavailable' };
-      }
-      try {
-        const settings = app.getLoginItemSettings(options) || {};
-        if (settings.openAtLogin === true) return { enabled: true };
-
-        // Older builds encoded the hidden preference in the login-item args.
-        const legacy = app.getLoginItemSettings({
-          ...options,
-          args: [...options.args, HIDDEN_ARG],
-        }) || {};
-        return { enabled: legacy.openAtLogin === true };
-      } catch (error) {
-        return { enabled: false, reason: errorMessage(error) };
-      }
-    },
+  const autostart = createAutostartAdapter({
+    app,
+    platformId: 'win32',
+    execPath: processHandle.execPath,
   });
 
-  const binaries = Object.freeze({
-    resolve(name) {
-      if (typeof name !== 'string' || name.trim().length === 0) return null;
-      const key = name.trim().toLowerCase();
-      const segments = BUNDLED_BINARIES[key];
-      if (segments) {
-        const candidate = resolveBundledPath(app, segments);
-        return isFile(candidate) ? candidate : null;
-      }
-      if (key === 'ollama') {
-        return resolveOnPath('ollama.exe', processHandle.env);
-      }
-      return null;
-    },
-    async verify(manifest) {
-      if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.files) || manifest.files.length === 0) {
-        return { ok: false, missing: [], invalid: [], error: 'manifest must include a non-empty files array' };
-      }
-
-      const missing = [];
-      const invalid = [];
-      for (const entry of manifest.files) {
-        if (!entry || typeof entry.relativePath !== 'string' || entry.relativePath.length === 0) {
-          invalid.push('invalid-entry');
-          continue;
-        }
-
-        const segments = entry.relativePath.split(/[\\/]+/);
-        if (
-          entry.relativePath.startsWith('/')
-          || entry.relativePath.startsWith('\\')
-          || /^[A-Za-z]:/.test(entry.relativePath)
-          || segments.includes('..')
-        ) {
-          invalid.push(entry.relativePath);
-          continue;
-        }
-
-        const resolved = resolveBundledPath(app, segments);
-        if (!resolved) {
-          missing.push(entry.relativePath);
-          continue;
-        }
-
-        let stat;
-        try {
-          stat = await fs.promises.stat(resolved);
-        } catch (_) {
-          missing.push(entry.relativePath);
-          continue;
-        }
-        if (!stat.isFile()) {
-          missing.push(entry.relativePath);
-          continue;
-        }
-        if (Number.isSafeInteger(entry.bytes) && stat.size !== entry.bytes) {
-          invalid.push(entry.relativePath);
-          continue;
-        }
-        if (typeof entry.sha256 === 'string' && entry.sha256.length > 0) {
-          let digest;
-          try {
-            digest = await hashFile(resolved);
-          } catch (_) {
-            invalid.push(entry.relativePath);
-            continue;
-          }
-          if (digest !== entry.sha256) invalid.push(entry.relativePath);
-        }
-      }
-
-      if (missing.length > 0 || invalid.length > 0) {
-        return { ok: false, missing, invalid };
-      }
-      return { ok: true };
-    },
+  const binaries = createPathResolver({
+    platformId: 'win32',
+    arch: processHandle.arch || process.arch,
+    app,
+    env: processHandle.env,
+    fsImpl: fs,
   });
 
   const desktop = Object.freeze({
@@ -436,7 +248,5 @@ function createWin32Platform({
 }
 
 module.exports = {
-  AUTOSTART_ARG,
-  HIDDEN_ARG,
   createWin32Platform,
 };

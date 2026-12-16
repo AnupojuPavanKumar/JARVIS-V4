@@ -451,8 +451,8 @@ module.exports = function registerSecurityController({
         title: 'JARVIS — Skip PIN Protection',
         message: 'Run JARVIS without a local lock?',
         detail: [
-          'This stores an explicit no-PIN choice for this Windows account.',
-          'Anyone who can use this Windows account will be able to open JARVIS without a PIN or face check.',
+          'This stores an explicit no-PIN choice for this local OS account.',
+          'Anyone who can use this OS account will be able to open JARVIS without a PIN or face check.',
           'Terminal and screen-capture permissions remain separately controlled by native confirmations.',
         ].join('\n'),
         auditAction: 'AUTH_SKIP',

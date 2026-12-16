@@ -21,7 +21,7 @@ The core chat, memory, task state, and tool execution stay on your machine. Olla
 | Personal integrations | Fixture-only in this build |
 | Local document retrieval | Available for approved text folders |
 | Local face unlock | Available; Human/TFJS/WebGL, PIN fallback |
-| Background presence / auto-start | Windows and macOS |
+| Background presence / auto-start | Windows, macOS, and Linux (XDG) |
 | Portable Windows build | `JARVIS.exe` via `npm run package:win` |
 | Fully local voice loop | Available; opt-in local Whisper/VAD with barge-in |
 | Signed installers, auto-update, cross-device sync | Not implemented yet |
@@ -267,7 +267,7 @@ Current local verification (2026-10-24):
 - **Face unlock:** The engine is Human/TFJS/WebGL, not a strict native ONNX pipeline. Real-camera enrollment, unlock, tray-reopen locking, PIN fallback, and physical camera shutdown have been confirmed on the target hardware. Face unlock is convenience security for the JARVIS session, not Windows account security.
 - **Packaging:** A portable unsigned `JARVIS.exe` build is available. Signed installers, auto-update with rollback, crash reporting, and backup/restore are not implemented. In development, `npm start` still appears as Electron in Task Manager.
 - **Cross-device:** Task/memory sync, handoff, and end-to-end encrypted personal data are not implemented.
-- **Auto-start:** Windows login-item registration, readback, and sign-out/sign-in auto-start were verified end-to-end on 2026-10-21. The new tray-first default and face changes are covered by tests; a final live sign-out/sign-in after those changes is still recommended. Linux auto-start and an OS service/launch-agent mode are not implemented.
+- **Auto-start:** Windows login-item registration, readback, and sign-out/sign-in auto-start were verified end-to-end on 2026-10-21. Linux XDG (`~/.config/autostart/jarvis.desktop`) and macOS login-item adapters are implemented and unit-tested; a live sign-out/sign-in check on macOS/Linux is still pending, and an OS service/launch-agent mode is not implemented.
 - **Real-model reliability:** The `two-step-tools` eval still shows one-tool sequencing. Enabling the planner or using a stronger model may improve this, but the current no-planner FAST path is retained as an honest measurement.
 
 ## Project Layout

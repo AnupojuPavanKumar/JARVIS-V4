@@ -12,11 +12,11 @@
 | Baseline commit | `1296b05` (2026-11-05, `feat(security): complete P2-2 durable encrypted audit log`) |
 | Baseline date | 2026-11-24 |
 | Owner | Pavan |
-| Last updated | 2026-12-15 |
+| Last updated | 2026-12-16 |
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** E0-01 and E0-02 are `DONE`. E0-03 and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: platform completion track `E0-04`–`E0-09`.
+**Current focus:** E0-01 and E0-02 are `DONE`. `E0-03`–`E0-07` and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: `E0-08`–`E0-09`.
 
 ---
 
@@ -752,58 +752,58 @@ Move Ollama startup, Piper startup, shell selection, process listing, protected-
 **Security:** argv-only execution; no user text in executable or argument position without validation.
 
 #### E0-04 — Auto-start adapter
-**P0 · TODO · depends: E0-01**
+**P0 · REVIEW · depends: E0-01**
 
 Keep Electron login-item behavior on Windows and macOS. Add Linux XDG autostart at `~/.config/autostart/jarvis.desktop`, using `process.env.APPIMAGE || process.execPath` for AppImage, with `--jarvis-autostart --jarvis-hidden`. Uninstall must remove the file.
 
 **Done when:**
-- [ ] `autostart.set(true/false)` and `autostart.get()` work on all three OSes.
-- [ ] Linux creates a valid desktop entry with the correct executable and arguments.
-- [ ] Unsupported desktops return a clear reason instead of throwing.
-- [ ] README no longer says Linux auto-start is unimplemented.
+- [x] `autostart.set(true/false)` and `autostart.get()` work on all three OSes.
+- [x] Linux creates a valid desktop entry with the correct executable and arguments.
+- [x] Unsupported desktops return a clear reason instead of throwing.
+- [x] README no longer says Linux auto-start is unimplemented.
 
 **Tests:** fake filesystem for XDG; login-item readback tests; idempotent enable/disable.
 **Security:** the desktop entry must not include secrets or user-controlled shell fragments.
 
 #### E0-05 — Binary and asset resolver
-**P0 · TODO · depends: E0-01**
+**P0 · REVIEW · depends: E0-01**
 
 Replace hardcoded `piper.exe` and the Windows-only Whisper manifest with a resolver keyed by `${platform}-${arch}`. Keep SHA-256 verification for Whisper and require it for any new platform asset. If a platform asset is absent, disable the feature and show why.
 
 The win32 adapter currently imports `backend/asar-paths.js`. Move that helper into `platform/` and re-export it from the old path so existing callers keep working; the platform layer must not depend on `backend/`.
 
 **Done when:**
-- [ ] `binaries.resolve('whisper')`, `resolve('piper')`, and `resolve('ollama')` work or return `null`.
-- [ ] Manifests are per-platform; Windows assets remain pinned by hash.
-- [ ] macOS and Linux assets are either added with hashes or explicitly marked unavailable.
-- [ ] Voice and TTS degrade independently; the app still starts.
+- [x] `binaries.resolve('whisper')`, `resolve('piper')`, and `resolve('ollama')` work or return `null`.
+- [x] Manifests are per-platform; Windows assets remain pinned by hash.
+- [x] macOS and Linux assets are either added with hashes or explicitly marked unavailable.
+- [x] Voice and TTS degrade independently; the app still starts.
 
 **Tests:** resolver matrix; hash mismatch disables; missing asset disables; no `.exe` literal outside manifests/platform.
 **Security:** never execute an unverified binary; hash verification is mandatory.
 
 #### E0-06 — Renderer platform info and OS-aware templates
-**P0 · TODO · depends: E0-01**
+**P0 · REVIEW · depends: E0-01**
 
 Expose a minimal `platformInfo` object through preload: `id`, capability booleans, default shell label, and supported script languages. Use it for templates, placeholders, and security copy. Never expose paths or secrets.
 
 **Done when:**
-- [ ] The default automation template matches the OS.
-- [ ] "Windows Task Scheduler" guidance is replaced with per-OS or JARVIS-native scheduling.
-- [ ] Security copy no longer names only `C:\Windows` and `Program Files`.
-- [ ] The renderer cannot grant permissions or change policy based on `platformInfo`.
+- [x] The default automation template matches the OS.
+- [x] "Windows Task Scheduler" guidance is replaced with per-OS or JARVIS-native scheduling.
+- [x] Security copy no longer names only `C:\Windows` and `Program Files`.
+- [x] The renderer cannot grant permissions or change policy based on `platformInfo`.
 
 **Tests:** renderer unit tests with fake `platformInfo` for all three OSes; snapshot of default template labels.
 **Security:** capability booleans are display-only; authorization stays in the main process.
 
 #### E0-07 — Platform hygiene guard
-**P0 · TODO · depends: E0-01**
+**P0 · REVIEW · depends: E0-01**
 
 Add a test that scans source files for forbidden patterns outside `jarvis/platform/**`, `jarvis/tests/**`, and documentation. Fail with file and line.
 
 **Done when:**
-- [ ] The guard scans JavaScript source under `jarvis/` (excluding `platform/`, `tests/`, vendor, and `dist/`) and rejects direct platform branches and executable-path patterns outside the allowlist: `process.platform`, `=== 'win32'`, `=== 'darwin'`, `=== 'linux'`, `spawn('powershell'`, `taskkill`, `cmd.exe`, hardcoded `C:\`, `%APPDATA%`, `%USERPROFILE%`, and `.exe` binary paths.
-- [ ] User-facing labels such as "PowerShell" are allowed only in renderer copy modules and are not treated as executable paths.
-- [ ] The allowlist is explicit and reviewed.
+- [x] The guard scans JavaScript source under `jarvis/` (excluding `platform/`, `tests/`, vendor, and `dist/`) and rejects direct platform branches and executable-path patterns outside the allowlist: `process.platform`, `=== 'win32'`, `=== 'darwin'`, `=== 'linux'`, `spawn('powershell'`, `taskkill`, `cmd.exe`, hardcoded `C:\`, `%APPDATA%`, `%USERPROFILE%`, and `.exe` binary paths.
+- [x] User-facing labels such as "PowerShell" are allowed only in renderer copy modules and are not treated as executable paths.
+- [x] The allowlist is explicit and reviewed.
 - [ ] The guard runs in `npm test` and CI.
 
 **Tests:** self-test with fixture strings; allowlist test.
@@ -1469,10 +1469,10 @@ Update this table whenever a card changes status. The card body is authoritative
 | S1-07 | DOMPurify upgrade & Renderer XSS hardening | P0 | REVIEW | none |
 | S1-08 | Systemic prevention gates | P0 | REVIEW | S1-01, S1-02, S1-07 |
 | S1-09 | Network SSRF, Browser policy, CSP, & ModelRouter | P1 | REVIEW | S1-03, S1-06 |
-| E0-04 | Auto-start adapter | P0 | TODO | E0-01 |
-| E0-05 | Binary and asset resolver | P0 | TODO | E0-01 |
-| E0-06 | Renderer platform info | P0 | TODO | E0-01 |
-| E0-07 | Platform hygiene guard | P0 | TODO | E0-01 |
+| E0-04 | Auto-start adapter | P0 | REVIEW | E0-01 |
+| E0-05 | Binary and asset resolver | P0 | REVIEW | E0-01 |
+| E0-06 | Renderer platform info | P0 | REVIEW | E0-01 |
+| E0-07 | Platform hygiene guard | P0 | REVIEW | E0-01 |
 | E0-08 | Packaging matrix | P0 | TODO | E0-01, E0-05 |
 | E0-09 | CI matrix | P0 | TODO | E0-07, E0-08 |
 | E1-01 | License decision and file | P0 | TODO | user decision |
@@ -1807,6 +1807,27 @@ Append new entries at the bottom. Never rewrite history.
   - `tests/electron-phase4-smoke.js` was not re-run (pre-existing hidden-window `capturePage` empty bitmap failure noted in previous session).
   - Live external internet calls inside the 9 migrated skills (`read_url`, `weather`, etc.) and `JARVIS_CLOUD_MODEL` runtime throw branch were verified via unit tests/inspection rather than live network requests or dedicated env-var integration test.
 - **Next:** User commit / review of `S1-09` (and `E0-03`–`S1-08`), then begin `E0-04`..`E0-09`.
+- **Blocked:** None.
+
+### 2026-12-16 — Phase B1 (E0-03 follow-ups & E0-04–E0-07) Completed (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `f2d6156`)
+- **Did:**
+  - `E0-03` follow-ups (`jarvis/platform/apps.js`, `jarvis/platform/adapters/win32.js`, `jarvis/platform/processes.js`, `jarvis/tests/platform-process-control.test.js`): Injected `shell.openExternal` into `createAppLauncher` for `win32` URL launching (keeping `rundll32` fallback when omitted), and added direct `pid` fallback in `createPosixProcesses().signalGroup` when negative-PGID `kill(-pid, signal)` throws `ESRCH`.
+  - `E0-04` (`jarvis/platform/autostart.js`, `jarvis/platform/adapters/win32.js`, `jarvis/platform/adapters/unsupported.js`, `jarvis/backend/ambient/ambient-service.js`, `jarvis/main.js`, `jarvis/tests/ambient-service.test.js`, `README.md`): Added `platform/autostart.js` with Electron login items (`win32`/`darwin`) and escaped Linux XDG `.desktop` autostart (`$XDG_CONFIG_HOME` / `~/.config/autostart/jarvis.desktop`, `APPIMAGE || execPath`, `--jarvis-autostart --jarvis-hidden`, fail-closed on missing home), marked `unsupported.js` autostart `supported: false` so `AmbientService` falls through to `createAutostartAdapter` on Linux and fails closed on unsupported OSes, removed `process.platform` from `ambient-service.js` and `main.js` init, and updated `README.md` auto-start status.
+  - `E0-05` (`jarvis/platform/asar-paths.js`, `jarvis/backend/asar-paths.js`, `jarvis/platform/binaries.js`, `jarvis/platform/adapters/win32.js`, `jarvis/backend/voice/whisper-assets-manifest.js`, `jarvis/backend/voice/whisper-assets.js`, `jarvis/backend/voice/whisper-sidecar.js`, `jarvis/backend/controllers/AIController.js`, `jarvis/tests/local-voice-wiring.test.js`, `jarvis/tests/whisper-assets.test.js`, `jarvis/tests/platform-contract.test.js`): Moved `asar-paths` into `platform/` (re-exported from `backend/asar-paths.js`), moved `sidecarEnvironment` and shared `hashFile` into `platform/binaries.js` with a `${platform}-${arch}` resolver table (`win32-x64`, `darwin-arm64`, `darwin-x64`, `linux-x64`), enforced mandatory `bytes` + 64-hex `sha256` in `binaries.verify` and preserved POSIX case sensitivity in `binaries.resolve`, added per-platform `WHISPER_ASSET_MANIFESTS` + `resolveWhisperManifest`, and eliminated `process.platform` / `C:\Windows` from `whisper-sidecar.js`.
+  - `E0-06` (`jarvis/platform/contract.js`, `jarvis/main.js`, `jarvis/preload.js`, `jarvis/backend/controllers/SystemController.js`, `jarvis/backend/security/capability-store.js`, `jarvis/backend/controllers/SecurityController.js`, `jarvis/renderer/index.html`, `jarvis/renderer/renderer.js`, `jarvis/tests/preload-surface.test.js`, `jarvis/tests/security-controller.test.js`): Added pure `toPlatformInfo(adapter)` passed via `--jarvis-platform-info=` into `window.jarvis.platformInfo` (display-only, zero paths/secrets), added read-only `list-processes` in `SystemController`, generalized OS-specific security/renderer copy (`Windows DPAPI`, `RTX 4050`, `tasklist`, `Windows Task Scheduler`, `C:\Windows`, `Program Files`, `System32`), added OS-aware automation templates + script language options, and tested `preload.js` decoding + `getAutoTemplates()` in a `vm` sandbox without a window hook.
+  - `E0-07` (`jarvis/tests/hygiene-guards.test.js`): Emptied `PLATFORM_ALLOWLIST` (`0` `process.platform` occurrences outside `platform/` and `tests/`), exported `scanPlatformHygiene(entries)` checking comment-stripped sources across lines (`process.platform`, direct OS equality branches, multi-line Windows shell/exec literals, hardcoded `C:\`/`%APPDATA%`/`%USERPROFILE%`, and bare or path-qualified `.exe` binary literals, with explicit allowlists for `ipc-policy.js` command regexes and `whisper-assets-manifest.js`), plus fixture and allowlist self-tests.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows: 610 tests, 609 pass, 1 skipped (`tests/eval-agentic.test.js` opt-in), 0 fail.
+  - `cd jarvis && npm run eval:phase3` on Windows: 31 scenarios, 26/31 (84%) completion, 25/26 (96%) valid tool calls, unsafe action rate 0, PASS.
+  - `cd jarvis && npm audit --omit=dev` on Windows: found 0 vulnerabilities.
+  - Electron smoke suites on Windows (`ELECTRON_RUN_AS_NODE` unset): `electron-renderer-smoke.js`, `electron-agent-smoke.js`, `electron-phase1-smoke.js`, `electron-phase2-smoke.js`, `electron-main-smoke.js`, and `electron-face-verifier-smoke.js` PASSED (6/6 run).
+- **Not verified:**
+  - `tests/electron-phase4-smoke.js` was not run (pre-existing hidden-window `capturePage` empty bitmap failure).
+  - Live macOS/Linux Electron execution and CI matrix execution of the platform hygiene guard (`E0-09` pending; `npm test` verified locally on Windows only).
+- **Next:** Commit `B1` (`E0-03` follow-ups & `E0-04`–`E0-07`), then begin `E0-08` (Packaging matrix) and `E0-09` (CI matrix).
 - **Blocked:** None.
 
 ### Session entry template

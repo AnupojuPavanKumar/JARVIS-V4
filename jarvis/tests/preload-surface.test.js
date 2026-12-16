@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const RENDERER_ROOT = path.join(ROOT, 'renderer');
@@ -186,4 +187,63 @@ test('P1-4 copy actions await the clipboard bridge and surface failures', () => 
   assert.match(uiFeatures, /Copy failed:/);
   assert.match(renderer, /Failed to copy/);
   assert.match(renderer, /Copy failed/);
+});
+
+test('E0-06 preload decodes platformInfo cleanly without paths and renderer selects per-OS templates', () => {
+  const { exposed } = parsePreloadSurface();
+  assert.equal(exposed.has('platformInfo'), true);
+
+  const { toPlatformInfo, createCapabilities, PLATFORM_INFO_ARG_PREFIX } = require('../platform/contract');
+  const preloadSource = read(PRELOAD_PATH);
+  function loadPreloadWithArgv(argv) {
+    let jarvisApi = null;
+    vm.runInNewContext(preloadSource, {
+      Buffer,
+      process: { argv, env: {} },
+      require: id => {
+        if (id === 'electron') {
+          return {
+            contextBridge: { exposeInMainWorld(name, api) { if (name === 'jarvis') jarvisApi = api; } },
+            ipcRenderer: { on() {}, send() {}, invoke() {}, removeAllListeners() {} },
+          };
+        }
+        throw new Error(`Unexpected require: ${id}`);
+      },
+    });
+    return jarvisApi;
+  }
+
+  const rendererSource = read(path.join(RENDERER_ROOT, 'renderer.js'));
+  const startIdx = rendererSource.indexOf('function getPlatformInfo()');
+  const endIdx = rendererSource.indexOf('const MODES = {');
+  assert.ok(startIdx >= 0 && endIdx > startIdx, 'Expected platform template helpers in renderer.js');
+  const helperCode = `${rendererSource.slice(startIdx, endIdx)}; ({ getPlatformInfo, langLabel, getAutoTemplates });`;
+
+  for (const [id, shellKind, firstLang] of [
+    ['win32', 'powershell', 'powershell'],
+    ['darwin', 'zsh', 'zsh'],
+    ['linux', 'bash', 'bash'],
+  ]) {
+    const info = toPlatformInfo({
+      id,
+      supported: true,
+      capabilities: createCapabilities({ shell: true }),
+      shell: { kind: shellKind },
+    });
+    const encoded = `${PLATFORM_INFO_ARG_PREFIX}${Buffer.from(JSON.stringify(info)).toString('base64url')}`;
+    const api = loadPreloadWithArgv(['electron', encoded]);
+    assert.equal(api.platformInfo.id, id);
+    assert.equal(api.platformInfo.scriptLanguages[0], firstLang);
+    assert.equal(Object.prototype.hasOwnProperty.call(api.platformInfo, 'paths'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(api.platformInfo, 'secrets'), false);
+
+    const helpers = vm.runInNewContext(helperCode, { window: { jarvis: { platformInfo: api.platformInfo } } });
+    const tpls = helpers.getAutoTemplates();
+    assert.ok(tpls.length >= 6);
+    assert.equal(tpls[0].lang, firstLang);
+  }
+
+  const fallbackApi = loadPreloadWithArgv(['electron', `${PLATFORM_INFO_ARG_PREFIX}not-valid-base64-json`]);
+  assert.equal(fallbackApi.platformInfo.id, 'unknown');
+  assert.equal(fallbackApi.platformInfo.supported, false);
 });

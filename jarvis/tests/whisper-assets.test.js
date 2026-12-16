@@ -185,3 +185,16 @@ test('whisper assets: manifest paths cannot escape the sidecar directory', () =>
     /hash for "executable" is invalid/
   );
 });
+
+test('whisper assets: per-platform resolver marks non-bundled OS targets unavailable cleanly', async () => {
+  const { resolveWhisperManifest } = require('../backend/voice/whisper-assets-manifest');
+  const winManifest = resolveWhisperManifest('win32', 'x64');
+  assert.equal(winManifest.unavailable, undefined);
+  assert.ok(Array.isArray(winManifest.files) && winManifest.files.length > 0);
+
+  const macManifest = resolveWhisperManifest('darwin', 'arm64');
+  assert.equal(macManifest.unavailable, true);
+  const res = await verifyWhisperAssets({ appPath: os.tmpdir(), manifest: macManifest });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /unavailable/i);
+});

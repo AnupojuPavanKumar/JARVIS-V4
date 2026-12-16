@@ -20,11 +20,63 @@ const IGNORED_REL_PREFIXES = [
   'renderer/dist/',
 ];
 
-const PLATFORM_ALLOWLIST = new Set([
-  'backend/ambient/ambient-service.js',
-  'backend/voice/whisper-sidecar.js',
-  'main.js',
+const PLATFORM_ALLOWLIST = new Set([]);
+
+const PLATFORM_BRANCH_ALLOWLIST = new Set([]);
+const WIN_EXEC_ALLOWLIST = new Set([
+  'ipc-policy.js',
 ]);
+const EXE_PATH_ALLOWLIST = new Set([
+  'backend/voice/whisper-assets-manifest.js',
+]);
+
+const PLATFORM_HYGIENE_RULES = [
+  {
+    name: 'process.platform',
+    regex: /\bprocess\.platform\b/g,
+    allowlist: PLATFORM_ALLOWLIST,
+  },
+  {
+    name: 'direct OS equality branch',
+    regex: /(?:===|!==|==|!=)\s*['"](?:win32|darwin|linux)['"]|\bcase\s+['"](?:win32|darwin|linux)['"]/g,
+    allowlist: PLATFORM_BRANCH_ALLOWLIST,
+  },
+  {
+    name: 'Windows executable/shell invocation',
+    regex: /\b(?:spawn(?:Sync)?|execFile(?:Sync)?|exec(?:Sync)?|launch)\s*\([^);]{0,200}(?:powershell|pwsh|taskkill|cmd\.exe)|\b(?:taskkill|cmd\.exe)\b/gi,
+    allowlist: WIN_EXEC_ALLOWLIST,
+  },
+  {
+    name: 'hardcoded Windows path/env',
+    regex: /[A-Za-z]:\\(?:Windows|Users|Program Files)|%APPDATA%|%USERPROFILE%/gi,
+    allowlist: new Set([]),
+  },
+  {
+    name: '.exe binary path literal',
+    regex: /['"][^'"\r\n]*[A-Za-z0-9_-]+\.exe['"]/gi,
+    allowlist: EXE_PATH_ALLOWLIST,
+  },
+];
+
+function scanPlatformHygiene(entries) {
+  const findings = [];
+  for (const entry of entries) {
+    const rel = String(entry.rel || '').replace(/\\/g, '/');
+    if (rel.startsWith('platform/') || rel.startsWith('tests/') || rel.startsWith('scripts/')) continue;
+    if (rel.startsWith('renderer/vendor/') || rel.startsWith('renderer/dist/')) continue;
+    if (!rel.endsWith('.js') && !rel.endsWith('.mjs') && !rel.endsWith('.cjs')) continue;
+
+    const cleaned = stripComments(String(entry.content || ''));
+    for (const rule of PLATFORM_HYGIENE_RULES) {
+      if (rule.allowlist.has(rel)) continue;
+      for (const match of cleaned.matchAll(rule.regex)) {
+        const lineNum = cleaned.slice(0, match.index).split(/\r?\n/).length;
+        findings.push(`${rel}:${lineNum} [${rule.name}]`);
+      }
+    }
+  }
+  return findings;
+}
 
 function walkSourceFiles(dir = ROOT, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -108,4 +160,32 @@ test('S1-08 hygiene: renderer/vendor/purify.min.js stays synced with node_module
     0,
     'Run `npm run vendor:sync` after upgrading dompurify',
   );
+});
+
+test('E0-07 platform hygiene guard rejects hardcoded OS/executable patterns outside platform/', () => {
+  const entries = SOURCE_FILES
+    .filter(f => f.ext !== '.html')
+    .map(f => ({ rel: f.rel, content: fs.readFileSync(f.full, 'utf8') }));
+  assert.deepEqual(scanPlatformHygiene(entries), []);
+
+  const fixtureFindings = scanPlatformHygiene([
+    { rel: 'backend/bad.js', content: "if (process.platform === 'win32') {\n  spawn(\n    'powershell',\n    ['-c']\n  );\n}" },
+    { rel: 'backend/bad2.js', content: "const p = '%USERPROFILE%\\\\foo'; const e = 'bin/app.exe'; const bare = 'piper.exe';" },
+    { rel: 'platform/ok.js', content: "if (process.platform === 'win32') {}" },
+    { rel: 'renderer/ui.js', content: 'const label = "PowerShell";' },
+  ]);
+  assert.ok(fixtureFindings.some(f => f.includes('backend/bad.js:1 [process.platform]')));
+  assert.ok(fixtureFindings.some(f => f.includes('backend/bad.js:1 [direct OS equality branch]')));
+  assert.ok(fixtureFindings.some(f => f.includes('backend/bad.js:2 [Windows executable/shell invocation]')));
+  assert.ok(fixtureFindings.some(f => f.includes('backend/bad2.js:1 [hardcoded Windows path/env]')));
+  assert.ok(fixtureFindings.some(f => f.includes('bin/app.exe') || f.includes('backend/bad2.js:1 [.exe binary path literal]')));
+  assert.equal(fixtureFindings.filter(f => f.includes('backend/bad2.js:1 [.exe binary path literal]')).length, 2);
+  assert.equal(fixtureFindings.some(f => f.startsWith('platform/')), false);
+  assert.equal(fixtureFindings.some(f => f.startsWith('renderer/ui.js')), false);
+
+  const allowlisted = scanPlatformHygiene([
+    { rel: 'ipc-policy.js', content: "if (/\\btaskkill\\b/.test(cmd)) {}" },
+    { rel: 'backend/voice/whisper-assets-manifest.js', content: "const p = 'bin/whisper/whisper-cli.exe';" },
+  ]);
+  assert.deepEqual(allowlisted, []);
 });

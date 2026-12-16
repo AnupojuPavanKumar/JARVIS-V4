@@ -488,6 +488,15 @@ module.exports = function registerSystemController({
 
     const a = action.toLowerCase();
 
+    if (a === 'list-processes') {
+      try {
+        const list = await runtime.processes.list();
+        return { ok: true, action: 'list-processes', processes: Array.isArray(list) ? list.slice(0, 20) : [] };
+      } catch (error) {
+        return { ok: false, action: 'list-processes', error: error.message };
+      }
+    }
+
     if (a === 'close' || a === 'kill') {
       if (!terminalGranted()) {
         secAudit('SYSTEM_CMD_KILL', t, 'BLOCKED - terminal capability not granted');

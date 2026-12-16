@@ -4,9 +4,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { appAssetPath } = require('../asar-paths');
+const { hashFile, SHA256_RE } = require('../../platform/binaries');
 
 const ROLE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
-const SHA256_RE = /^[0-9a-f]{64}$/;
 const UNAVAILABLE_PREFIX = 'Local transcription is unavailable';
 
 function unavailable(detail) {
@@ -20,6 +20,9 @@ function normalizedRelative(value) {
 function validateManifest(manifest) {
   if (!manifest || typeof manifest !== 'object') {
     return 'the asset manifest is missing';
+  }
+  if (manifest.unavailable === true) {
+    return manifest.reason || 'the asset manifest is unavailable for this platform';
   }
   const root = normalizedRelative(manifest.root).replace(/\/+$/, '');
   if (!root || root.startsWith('/') || root.split('/').includes('..')) {
@@ -58,31 +61,6 @@ function validateManifest(manifest) {
   }
 
   return null;
-}
-
-function hashFile(filePath, fsImpl, cryptoImpl) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (error, digest) => {
-      if (settled) return;
-      settled = true;
-      if (error) reject(error);
-      else resolve(digest);
-    };
-
-    let stream;
-    try {
-      stream = fsImpl.createReadStream(filePath);
-    } catch (error) {
-      finish(error);
-      return;
-    }
-
-    const hash = cryptoImpl.createHash('sha256');
-    stream.on('error', error => finish(error));
-    stream.on('data', chunk => hash.update(chunk));
-    stream.on('end', () => finish(null, hash.digest('hex')));
-  });
 }
 
 /**

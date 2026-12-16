@@ -107,7 +107,7 @@ test('local voice: captured PCM is encoded as WAV before local transcription', (
 test('local voice: packaged transcription uses the bundled native Whisper sidecar', () => {
   const ai = read('backend/controllers/AIController.js');
   assert.match(ai, /createWhisperSidecar/);
-  assert.match(ai, /WHISPER_ASSET_MANIFEST/);
+  assert.match(ai, /(?:WHISPER_ASSET_MANIFEST|resolveWhisperManifest)/);
   assert.doesNotMatch(ai, /transcribe_server\.py/);
   assert.doesNotMatch(ai, /spawn\(\s*['"]python['"]/);
   assert.doesNotMatch(ai, /whisperRetries/);

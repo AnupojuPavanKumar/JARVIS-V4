@@ -99,6 +99,7 @@ function createAppLauncher({
   platformId = 'win32',
   spawn = defaultSpawn,
   openPath = null,
+  openExternal = null,
 } = {}) {
   const table = APP_TABLES[platformId] || Object.freeze({});
   const aliases = ALIASES[platformId] || Object.freeze({});
@@ -134,7 +135,11 @@ function createAppLauncher({
       }
       try {
         if (platformId === 'win32') {
-          await spawnAndWait(spawn, 'rundll32', ['url.dll,FileProtocolHandler', parsed.href]);
+          if (typeof openExternal === 'function') {
+            await openExternal(parsed.href);
+          } else {
+            await spawnAndWait(spawn, 'rundll32', ['url.dll,FileProtocolHandler', parsed.href]);
+          }
         } else if (platformId === 'darwin') {
           await spawnAndWait(spawn, 'open', [parsed.href]);
         } else {

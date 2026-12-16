@@ -379,3 +379,58 @@ test('platform contract: a notification probe failure never breaks the caller', 
   const adapter = createAdapter({ Notification: ThrowingNotification });
   assert.doesNotThrow(() => adapter.desktop.notify('Title', 'Body'));
 });
+
+test('platform contract: per-OS binary resolver matrix maps bundled executables by platform-arch', () => {
+  const { createPathResolver } = require('../platform/binaries');
+  const winFiles = new Set(['C:\\app\\bin\\piper\\piper\\piper.exe', 'C:\\app\\bin\\whisper\\whisper-cli.exe']);
+  const winResolver = createPathResolver({
+    platformId: 'win32',
+    arch: 'x64',
+    app: { getAppPath: () => 'C:\\app' },
+    fsImpl: { statSync: p => ({ isFile: () => winFiles.has(p) }), promises: fs.promises },
+  });
+  assert.match(winResolver.resolve('piper'), /piper\.exe$/);
+  assert.match(winResolver.resolve('whisper'), /whisper-cli\.exe$/);
+
+  const macFiles = new Set(['/app/bin/piper/piper/piper', '/app/bin/whisper/whisper-cli']);
+  const macResolver = createPathResolver({
+    platformId: 'darwin',
+    arch: 'arm64',
+    app: { getAppPath: () => '/app' },
+    pathImpl: path.posix,
+    fsImpl: { statSync: p => ({ isFile: () => macFiles.has(p) }), promises: fs.promises },
+  });
+  assert.match(macResolver.resolve('piper'), /\/piper$/);
+  assert.match(macResolver.resolve('whisper'), /\/whisper-cli$/);
+
+  const mixedCasePath = '/opt/bin/MyTool';
+  const caseResolver = createPathResolver({
+    platformId: 'linux',
+    arch: 'x64',
+    env: { PATH: '/opt/bin' },
+    pathImpl: path.posix,
+    fsImpl: {
+      statSync: p => {
+        if (p === mixedCasePath) return { isFile: () => true };
+        throw new Error('ENOENT');
+      },
+      accessSync: () => {},
+    },
+  });
+  assert.equal(caseResolver.resolve('MyTool'), mixedCasePath);
+});
+
+test('platform contract: binaries.verify rejects entries missing bytes or sha256', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-platform-unhashed-'));
+  try {
+    const file = path.join(dir, 'bin', 'app.bin');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'abc');
+    const adapter = createAdapter({ appFixture: createFakeApp({ appPath: dir }) });
+    const missingHash = await adapter.binaries.verify({ files: [{ relativePath: 'bin/app.bin' }] });
+    assert.equal(missingHash.ok, false);
+    assert.deepEqual(missingHash.invalid, ['bin/app.bin']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -21,6 +21,32 @@ const PLATFORM_CONTRACT_VERSION = 2;
 const PLATFORM_IDS = Object.freeze(['win32', 'darwin', 'linux']);
 const UNKNOWN_PLATFORM_ID = 'unknown';
 const SHELL_KINDS = Object.freeze(['powershell', 'zsh', 'bash', 'sh']);
+const PLATFORM_INFO_ARG_PREFIX = '--jarvis-platform-info=';
+
+function toPlatformInfo(adapter) {
+  const id = adapter && typeof adapter.id === 'string' && PLATFORM_IDS.includes(adapter.id)
+    ? adapter.id
+    : UNKNOWN_PLATFORM_ID;
+  const supported = Boolean(adapter && adapter.supported === true);
+  const capabilities = adapter && adapter.capabilities
+    ? createCapabilities(adapter.capabilities)
+    : createCapabilities({});
+  const shellKind = adapter && adapter.shell && typeof adapter.shell.kind === 'string'
+    ? adapter.shell.kind
+    : 'sh';
+  const shellLabels = { powershell: 'PowerShell', zsh: 'Zsh', bash: 'Bash', sh: 'Shell' };
+  const scriptLanguages = shellKind === 'powershell'
+    ? ['powershell', 'python', 'bash']
+    : (shellKind === 'zsh' ? ['zsh', 'bash', 'python'] : ['bash', 'python']);
+  return Object.freeze({
+    id,
+    supported,
+    capabilities,
+    defaultShell: shellKind,
+    defaultShellLabel: shellLabels[shellKind] || 'Shell',
+    scriptLanguages: Object.freeze(scriptLanguages),
+  });
+}
 
 const CAPABILITY_NAMES = Object.freeze([
   'tray',
@@ -215,9 +241,11 @@ module.exports = {
   PATH_NAMES,
   PLATFORM_CONTRACT_VERSION,
   PLATFORM_IDS,
+  PLATFORM_INFO_ARG_PREFIX,
   SHELL_KINDS,
   UNKNOWN_PLATFORM_ID,
   assertPlatformAdapter,
   createCapabilities,
+  toPlatformInfo,
   validatePlatformAdapter,
 };

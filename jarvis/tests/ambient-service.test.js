@@ -341,13 +341,114 @@ test('ambient service flushes and restarts the scheduler across sleep and resume
   }
 });
 
+const { createPlatform } = require('../platform');
+
+test('ambient service manages Linux XDG autostart desktop entries and handles AppImage', async () => {
+  const baseDir = tempDir();
+  const fakeHome = path.join(baseDir, 'home');
+  try {
+    const { app } = createFakeApp(baseDir);
+    const service = new AmbientService({
+      app,
+      platform: 'linux',
+      home: fakeHome,
+      env: { APPIMAGE: '/opt/jarvis/JARVIS.AppImage' },
+      execPath: '/usr/bin/jarvis',
+      configPath: path.join(baseDir, 'ambient-config.json'),
+    });
+
+    const initial = await service.init();
+    assert.equal(initial.supported, true);
+    assert.equal(initial.autoStartEnabled, false);
+
+    const enabled = await service.setAutoStart({ enabled: true, startHidden: true });
+    assert.equal(enabled.ok, true);
+    assert.equal(enabled.autoStartEnabled, true);
+    const desktopFile = path.join(fakeHome, '.config', 'autostart', 'jarvis.desktop');
+    const content = fs.readFileSync(desktopFile, 'utf8');
+    assert.match(content, /Exec="\/opt\/jarvis\/JARVIS\.AppImage" --jarvis-autostart --jarvis-hidden/);
+
+    const readback = await service.autostart.get();
+    assert.deepEqual(readback, { enabled: true });
+
+    const disabled = await service.setAutoStart({ enabled: false, startHidden: true });
+    assert.equal(disabled.ok, true);
+    assert.equal(disabled.autoStartEnabled, false);
+    assert.equal(fs.existsSync(desktopFile), false);
+
+    const idempotent = await service.setAutoStart({ enabled: false, startHidden: true });
+    assert.equal(idempotent.ok, true);
+    service.dispose();
+
+    const noHome = new AmbientService({
+      app,
+      platform: 'linux',
+      home: '',
+      env: {},
+      configPath: path.join(baseDir, 'ambient-nohome.json'),
+    });
+    const noHomeStatus = await noHome.init();
+    assert.equal(noHomeStatus.supported, false);
+    const blocked = await noHome.setAutoStart({ enabled: true });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.error, /XDG/i);
+    noHome.dispose();
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('ambient service uses XDG autostart when passed createPlatform on linux and fails closed on unsupported createPlatform', async () => {
+  const baseDir = tempDir();
+  const fakeHome = path.join(baseDir, 'linux-home');
+  try {
+    const { app } = createFakeApp(baseDir);
+    const linuxPlatform = createPlatform({
+      app,
+      process: { platform: 'linux', execPath: '/opt/jarvis/jarvis', env: {} },
+      os: { platform: () => 'linux', homedir: () => fakeHome },
+    });
+    const linuxService = new AmbientService({
+      app,
+      platform: linuxPlatform,
+      env: {},
+      execPath: '/opt/jarvis/jarvis',
+      configPath: path.join(baseDir, 'linux-ambient.json'),
+    });
+    const linuxInit = await linuxService.init();
+    assert.equal(linuxInit.supported, true);
+    const linuxEnable = await linuxService.setAutoStart({ enabled: true, startHidden: true });
+    assert.equal(linuxEnable.ok, true);
+    assert.equal(fs.existsSync(path.join(fakeHome, '.config', 'autostart', 'jarvis.desktop')), true);
+    linuxService.dispose();
+
+    const freebsdPlatform = createPlatform({
+      app,
+      process: { platform: 'freebsd', execPath: '/usr/local/bin/jarvis', env: {} },
+      os: { platform: () => 'freebsd', homedir: () => fakeHome },
+    });
+    const freebsdService = new AmbientService({
+      app,
+      platform: freebsdPlatform,
+      configPath: path.join(baseDir, 'freebsd-ambient.json'),
+    });
+    const freebsdInit = await freebsdService.init();
+    assert.equal(freebsdInit.supported, false);
+    const freebsdSet = await freebsdService.setAutoStart({ enabled: true });
+    assert.equal(freebsdSet.ok, false);
+    freebsdService.dispose();
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
 test('ambient service fails closed on unsupported platforms', async () => {
   const baseDir = tempDir();
   try {
     const { app, calls } = createFakeApp(baseDir);
     const service = new AmbientService({
       app,
-      platform: 'linux',
+      platform: 'freebsd',
       configPath: path.join(baseDir, 'ambient-config.json'),
     });
     const status = await service.init();

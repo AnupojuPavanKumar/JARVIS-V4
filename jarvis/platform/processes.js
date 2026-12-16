@@ -234,6 +234,12 @@ function createPosixProcesses({
       kill(-pid, signal);
       return true;
     } catch (error) {
+      if (!error || error.code !== 'ESRCH') throw error;
+    }
+    try {
+      kill(pid, signal);
+      return true;
+    } catch (error) {
       if (error && error.code === 'ESRCH') return false;
       throw error;
     }

@@ -172,7 +172,7 @@ test('P0-2 skip requires setup, no face, no PIN, and native approval', async t =
   assert.equal(cancelled.ok, false);
   assert.equal(h.session.state, 'setup');
   assert.equal(h.dialog.calls.length, 1);
-  assert.match(h.dialog.calls[0].detail, /Anyone who can use this Windows account/i);
+  assert.match(h.dialog.calls[0].detail, /Anyone who can use this OS account/i);
   assert.equal((await readAuth(dir)).status, AUTH_STATUS.MISSING);
 
   h.dialog.setResponse(0);

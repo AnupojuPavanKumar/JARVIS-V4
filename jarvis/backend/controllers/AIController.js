@@ -5,7 +5,7 @@ const os = require('os');
 const { createHostRuntime } = require('../../platform/host');
 const { createTranscriptionService } = require('../voice/transcription-service');
 const { createWhisperSidecar } = require('../voice/whisper-sidecar');
-const { WHISPER_ASSET_MANIFEST } = require('../voice/whisper-assets-manifest');
+const { resolveWhisperManifest } = require('../voice/whisper-assets-manifest');
 const { safeFetchText } = require('../../core/net/safe-fetch');
 
 const OLLAMA_HOST = '127.0.0.1';
@@ -458,7 +458,8 @@ module.exports = function registerAIController({
   // resident loopback server. One JARVIS-owned child runs per utterance.
   const whisperSidecar = createWhisperSidecar({
     appPath: app.getAppPath(),
-    manifest: WHISPER_ASSET_MANIFEST,
+    manifest: resolveWhisperManifest(runtime.id, process.arch),
+    platform: runtime.id,
     logger: console,
   });
 

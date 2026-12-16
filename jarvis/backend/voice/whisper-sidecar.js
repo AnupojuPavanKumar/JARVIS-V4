@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { verifyWhisperAssets, unavailable } = require('./whisper-assets');
+const { sidecarEnvironment } = require('../../platform/binaries');
+const { detectHostPlatformId } = require('../../platform/host');
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 40000;
 const DEFAULT_STARTUP_TIMEOUT_MS = 5000;
@@ -36,47 +38,13 @@ function transcriptFromStdout(stdout) {
     .slice(0, MAX_TRANSCRIPT_CHARS);
 }
 
-function sidecarEnvironment(source = process.env, platform = process.platform, executablePath = '') {
-  const env = {};
-  const executableDir = executablePath ? path.dirname(executablePath) : '';
-  if (platform === 'win32') {
-    const systemRoot = source.SystemRoot || source.WINDIR || 'C:\\Windows';
-    env.SystemRoot = systemRoot;
-    env.WINDIR = systemRoot;
-    env.PATH = [
-      executableDir,
-      path.join(systemRoot, 'System32'),
-      systemRoot,
-    ].filter(Boolean).join(path.delimiter);
-    if (source.TEMP) env.TEMP = source.TEMP;
-    if (source.TMP) env.TMP = source.TMP;
-    return env;
-  }
-
-  env.PATH = [executableDir, '/usr/local/bin', '/usr/bin', '/bin']
-    .filter(Boolean)
-    .join(path.delimiter);
-  if (source.HOME) env.HOME = source.HOME;
-  if (source.TMPDIR) env.TMPDIR = source.TMPDIR;
-  return env;
-}
-
-/**
- * Run the bundled whisper.cpp executable for a single utterance.
- *
- * There is no resident server and no loopback listener. Each request starts a
- * JARVIS-owned child, feeds it one validated WAV path, and waits for a bounded
- * plain-text result. Requests are serialized so only one inference runs at a
- * time. A missing or modified asset disables transcription without affecting
- * the rest of the app.
- */
 function createWhisperSidecar({
   appPath,
   manifest,
   verifyAssets = verifyWhisperAssets,
   spawnImpl = spawn,
   logger = console,
-  platform = process.platform,
+  platform = detectHostPlatformId(),
   threads = 4,
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   startupTimeoutMs = DEFAULT_STARTUP_TIMEOUT_MS,

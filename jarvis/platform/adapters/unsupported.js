@@ -88,6 +88,8 @@ function createUnsupportedPlatform({
       },
     }),
     autostart: Object.freeze({
+      supported: false,
+      readStatus: () => ({ enabled: false, reason: detail, raw: {} }),
       async set() {
         return { ok: false, reason: detail };
       },

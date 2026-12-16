@@ -134,4 +134,36 @@ const WHISPER_ASSET_MANIFEST = Object.freeze({
   ]),
 });
 
-module.exports = { WHISPER_ASSET_MANIFEST };
+const WHISPER_ASSET_MANIFESTS = Object.freeze({
+  'win32-x64': WHISPER_ASSET_MANIFEST,
+  'darwin-arm64': Object.freeze({
+    unavailable: true,
+    reason: 'No bundled whisper.cpp binary is shipped for darwin-arm64',
+    files: Object.freeze([]),
+  }),
+  'darwin-x64': Object.freeze({
+    unavailable: true,
+    reason: 'No bundled whisper.cpp binary is shipped for darwin-x64',
+    files: Object.freeze([]),
+  }),
+  'linux-x64': Object.freeze({
+    unavailable: true,
+    reason: 'No bundled whisper.cpp binary is shipped for linux-x64',
+    files: Object.freeze([]),
+  }),
+});
+
+function resolveWhisperManifest(platformId, arch = process.arch) {
+  const key = `${platformId || 'unknown'}-${arch || 'unknown'}`;
+  return WHISPER_ASSET_MANIFESTS[key] || Object.freeze({
+    unavailable: true,
+    reason: `No bundled whisper.cpp binary is shipped for ${key}`,
+    files: Object.freeze([]),
+  });
+}
+
+module.exports = {
+  WHISPER_ASSET_MANIFEST,
+  WHISPER_ASSET_MANIFESTS,
+  resolveWhisperManifest,
+};

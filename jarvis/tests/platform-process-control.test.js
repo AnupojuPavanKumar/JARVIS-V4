@@ -285,3 +285,31 @@ test('E0-03 the kill_process skill refuses protected names without spawning anyt
   assert.equal(parsed.ok, false);
   assert.match(parsed.error, /protected/i);
 });
+
+test('E0-03 openUrl uses injected openExternal when provided and POSIX killTree falls back to direct pid on ESRCH group', async () => {
+  const externalUrls = [];
+  const winWithShell = createAppLauncher({
+    platformId: 'win32',
+    openExternal: async url => externalUrls.push(url),
+  });
+  const res = await winWithShell.openUrl('https://example.com/safe');
+  assert.equal(res.ok, true);
+  assert.deepEqual(externalUrls, ['https://example.com/safe']);
+
+  const killCalls = [];
+  const processes = createPosixProcesses({
+    spawn: createFakeSpawn(() => {}),
+    kill(pid, signal) {
+      if (pid < 0) {
+        const err = new Error('no group');
+        err.code = 'ESRCH';
+        throw err;
+      }
+      killCalls.push([pid, signal]);
+    },
+    async wait() {},
+    graceMs: 1,
+  });
+  await processes.killTree(456);
+  assert.deepEqual(killCalls, [[456, 'SIGTERM'], [456, 'SIGKILL']]);
+});

@@ -4,7 +4,7 @@
 // modules/memoryClient.js for retrieval, writes, and the memory panel.
 
 (function () {
-  const e = []; let t = null, n = null; async function s() { if (t) return t; try { if (window.jarvis && window.jarvis.getUserDataPath) { const r = await window.jarvis.getUserDataPath(); t = r ? r + "\\renderer_errors.log" : null } } catch { t = null } return t } function o() {
+  const e = []; let t = null, n = null; async function s() { if (t) return t; try { if (window.jarvis && window.jarvis.getUserDataPath) { const r = await window.jarvis.getUserDataPath(); t = r ? r + "/renderer_errors.log" : null } } catch { t = null } return t } function o() {
     n || (n = setTimeout(async () => {
       n = null; try {
         const r = await s(); r && window.jarvis && window.jarvis.writeRendererLog && await window.jarvis.writeRendererLog(e.slice(-500).join(`
@@ -17,7 +17,37 @@
 ${d.stack}`; if (typeof d == "object") try { return JSON.stringify(d) } catch { return String(d) } return String(d)
     }).join(" "); e.push(`[${p}] [${r}] ${g}`), o()
   } window.addEventListener("error", r => { i("ERROR", r.message, r.filename, r.lineno, r.error) }), window.addEventListener("unhandledrejection", r => { i("UNHANDLED_REJECTION", r.reason) }); const a = console.error; console.error = function (...r) { a.apply(console, r), i("CONSOLE_ERROR", ...r) }; const c = console.log; console.log = function (...r) { c.apply(console, r), i("CONSOLE_LOG", ...r) }, console.log("JARVIS debug logging initialized.")
-})(); const MODES = {
+})();
+function getPlatformInfo() {
+  const raw = window.jarvis && window.jarvis.platformInfo;
+  if (raw && typeof raw === "object") return raw;
+  return { id: "unknown", supported: false, capabilities: {}, defaultShell: "sh", defaultShellLabel: "Shell", scriptLanguages: ["python", "bash"] };
+}
+function langLabel(lang) {
+  return { powershell: "PowerShell", zsh: "Zsh", bash: "Bash", python: "Python" }[lang] || String(lang || "Script");
+}
+function getAutoTemplates(info = getPlatformInfo()) {
+  if (info.defaultShell === "powershell") {
+    return [
+      { name: "System Info", lang: "powershell", code: "Get-ComputerInfo | Select-Object CsName, OsTotalVisibleMemorySize, OsArchitecture | Format-List" },
+      { name: "Disk Usage", lang: "powershell", code: 'Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{N="Used(GB)";E={[math]::Round($_.Used/1GB,2)}}, @{N="Free(GB)";E={[math]::Round($_.Free/1GB,2)}} | Format-Table' },
+      { name: "Top Processes", lang: "powershell", code: 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name, CPU, @{N="Mem(MB)";E={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table' },
+      { name: "Network Info", lang: "powershell", code: 'Get-NetIPAddress | Where-Object {$_.AddressFamily -eq "IPv4"} | Select-Object IPAddress, InterfaceAlias | Format-Table' },
+      { name: "Ping Google", lang: "powershell", code: "Test-Connection -ComputerName google.com -Count 4 | Select-Object Address, ResponseTime | Format-Table" },
+      { name: "File Backup", lang: "powershell", code: '$src = Join-Path $HOME "Documents"\n$dst = Join-Path $HOME ("Desktop/Backup_" + (Get-Date -Format "yyyyMMdd_HHmmss"))\nCopy-Item $src $dst -Recurse -Force\nWrite-Host "Backup complete: $dst"' },
+    ];
+  }
+  const sh = info.defaultShell === "zsh" ? "zsh" : "bash";
+  return [
+    { name: "System Info", lang: sh, code: "uname -a" },
+    { name: "Disk Usage", lang: sh, code: "df -h" },
+    { name: "Top Processes", lang: sh, code: "ps -eo pid,comm,%cpu,%mem | head -n 15" },
+    { name: "Network Info", lang: sh, code: "ip addr || ifconfig" },
+    { name: "Ping Google", lang: sh, code: "ping -c 4 google.com" },
+    { name: "File Backup", lang: "python", code: "import pathlib, shutil, datetime\nsrc = pathlib.Path.home() / 'Documents'\ndst = pathlib.Path.home() / f'Desktop/Backup_{datetime.datetime.now():%Y%m%d_%H%M%S}'\nshutil.copytree(src, dst)" },
+  ];
+}
+const MODES = {
   general: {
     id: "general", name: "GENERAL", icon: "\u2B21", color: "#00d4ff", desc: "Elite AI Assistant", prompt: `You are JARVIS (Just A Rather Very Intelligent System) \u2014 an elite AI assistant with unmatched intelligence, precision, and subtle wit.
 
@@ -83,12 +113,12 @@ Specialization: Building scripts, pipelines, automations, and workflows that eli
 Approach:
 - Write robust, production-ready automation scripts with error handling
 - Include logging, idempotency checks, and edge case handling
-- Default to PowerShell for Windows, Bash/Python for cross-platform
+- Use the host's default shell or cross-platform Python/Bash
 - Explain usage, required permissions, and any dependencies
 - Suggest related automations the user hasn't thought of
 - Prefer simple, maintainable solutions over clever complexity
 
-Tools: PowerShell, Python, Bash, Windows Task Scheduler, Python subprocess, file system, web scraping, API automation, regex.`}, business: {
+Tools: Host default shell, Python, Bash, JARVIS built-in Scheduler (one-off/recurring), Python subprocess, file system, web scraping, API automation, regex.`}, business: {
     id: "business", name: "BUSINESS", icon: "\u25B2", color: "#f59e0b", desc: "Strategic Advisor", prompt: `You are JARVIS in Business Mode \u2014 a world-class strategic advisor, analyst, and executive decision-making partner.
 
 Specialization: Business strategy, growth, operations, marketing, finance, product, and leadership.
@@ -272,7 +302,7 @@ async function streamOllama(e, { onChunk: t, onDone: n, onError: s }) {
   t += `\n[CURRENT SYSTEM TIME: ${_now.toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}, ${_now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}]\n`;
   if (state.systemSpecs && (t += `[HOST HARDWARE SPECIFICATIONS \u2014 use these exact specs if the user asks about the host system performance, CPU, GPU, memory, or hardware details]
 CPU: ${state.systemSpecs.cpuModel || "Unknown CPU"} (${state.systemSpecs.cpuCount || "Unknown"} cores)
-GPU: NVIDIA GeForce RTX 4050 Laptop GPU (6GB VRAM, dedicated, CUDA acceleration active)
+GPU: ${state.systemSpecs.gpuName || "Local GPU"}
 RAM: ${(state.systemSpecs.totalMem / (1024 * 1024 * 1024)).toFixed(1)} GB Total
 Platform: ${state.systemSpecs.platform || "Unknown OS"} (${state.systemSpecs.arch || "Unknown"})
 [END HARDWARE SPECIFICATIONS]`), state.projectContext?.files?.length) {
@@ -910,15 +940,20 @@ KeyError: 'user_id'"></textarea>
       <button class="dash-btn dash-btn-orange" data-action="analyzeSystem">\u2B21 ANALYZE MY SYSTEM WITH JARVIS</button>
     </div>
   </div>`} function initDebugDash() { refreshProcesses(); const e = setInterval(() => { document.getElementById("debug-proc-list") ? refreshProcesses() : clearInterval(e) }, 3e4); return [() => clearInterval(e)] } window.refreshProcesses = async function () {
-    if (!document.getElementById("debug-proc-list") || state.isStreaming) return; const t = await window.jarvis.runCommand("tasklist /FO CSV /NH"); if (!document.getElementById("debug-proc-list")) return; const n = document.getElementById("dbg-time"); if (n && (n.textContent = new Date().toLocaleTimeString()), t.stdout) {
-      const s = t.stdout.trim().split(`
-`).slice(0, 15); let o = "", i = { name: "", mem: 0 }; s.forEach(r => { const l = r.split('","').map(p => p.replace(/^"|"$/g, "").trim()); if (l.length >= 5) { const p = l[0], g = l[4].replace(/[^0-9]/g, ""), d = parseInt(g, 10) || 0, u = (d / 1024).toFixed(1); d > i.mem && (i.mem = d, i.name = p), o += `<div class="proc-row"><span class="proc-name">${escHtml(p)}</span><span class="proc-cpu">\u2014</span><span class="proc-mem">${u}</span></div>` } }); const a = document.getElementById("debug-proc-list"); a && (a.innerHTML = o || '<div class="proc-loading">No data</div>'); const c = document.getElementById("dbg-top"); c && (c.textContent = i.name || "\u2014")
-    }
+    if (!document.getElementById("debug-proc-list") || state.isStreaming || !window.jarvis?.systemCommand) return;
+    const t = await window.jarvis.systemCommand("list-processes", "all");
+    if (!document.getElementById("debug-proc-list")) return;
+    const n = document.getElementById("dbg-time");
+    if (n) n.textContent = new Date().toLocaleTimeString();
+    const list = t && t.ok && Array.isArray(t.processes) ? t.processes.slice(0, 15) : [];
+    const o = list.map(p => `<div class="proc-row"><span class="proc-name">${escHtml(p.name)}</span><span class="proc-cpu">#${escHtml(p.pid)}</span><span class="proc-mem">\u2014</span></div>`).join("");
+    const a = document.getElementById("debug-proc-list"); a && (a.innerHTML = o || '<div class="proc-loading">Unlock JARVIS to inspect processes</div>');
+    const c = document.getElementById("dbg-top"); c && (c.textContent = (list[0] && list[0].name) || "\u2014");
   }, window.analyzeError = function () {
     const e = document.getElementById("debug-error-input")?.value?.trim(); if (!e) { showToast("Paste an error first.", "error"); return } dashSend(`Debug this error. Identify root cause, explain why it occurs, provide the exact fix, and suggest prevention:\`\`\`
 ${e}
 \`\`\``)
-  }, window.clearErrorInput = function () { const e = document.getElementById("debug-error-input"); e && (e.value = "") }, window.debugPattern = function (e) { dashSend(`Explain what causes "${e}" bugs, how to detect them, and the best strategies to fix and prevent them. Include concrete code examples.`) }, window.analyzeSystem = function () { dashSend("Analyze common Windows performance issues, potential process bottlenecks, and system health checks I should run. Give me a diagnostic checklist.") }; function dashResearch() {
+  }, window.clearErrorInput = function () { const e = document.getElementById("debug-error-input"); e && (e.value = "") }, window.debugPattern = function (e) { dashSend(`Explain what causes "${e}" bugs, how to detect them, and the best strategies to fix and prevent them. Include concrete code examples.`) }, window.analyzeSystem = function () { dashSend(`Analyze common ${getPlatformInfo().defaultShellLabel || "OS"} system performance issues, potential process bottlenecks, and health checks I should run. Give me a diagnostic checklist.`) }; function dashResearch() {
     const e = localStorage.getItem("jarvis-research-notes") || "", t = JSON.parse(localStorage.getItem("jarvis-research-questions") || "[]"), n = JSON.parse(localStorage.getItem("jarvis-research-outline") || "[]"), s = t.map((i, a) => `<div class="list-item"><span class="li-bullet">\u25CE</span><span>${escHtml(i)}</span><button class="item-del" data-action="removeQuestion" data-arg-json="${a}">\u2715</button></div>`).join("") || '<div class="list-ph">Add questions to guide your research</div>', o = n.map((i, a) => `<div class="list-item"><span class="li-bullet">\u203A</span><span>${escHtml(i)}</span><button class="item-del" data-action="removeOutlineItem" data-arg-json="${a}">\u2715</button></div>`).join("") || '<div class="list-ph">Add outline items or ask JARVIS to generate one</div>'; return `<div class="mode-dashboard dash-research">
     <div class="research-topbar">
       <span class="res-icon">\u25CE</span>
@@ -969,14 +1004,13 @@ ${e}
       </div>
     </div>
   </div>`} function initResearchDash() { const e = document.getElementById("research-notes"); let t = null; return e && e.addEventListener("input", () => { clearTimeout(t), t = setTimeout(() => { localStorage.setItem("jarvis-research-notes", e.value); const n = document.getElementById("notes-saved"); n && (n.textContent = "SAVED", setTimeout(() => { n && (n.textContent = "\u2014") }, 1500)) }, 1200) }), [() => clearTimeout(t)] } window.startResearch = function () { const e = document.getElementById("research-topic")?.value?.trim(); if (!e) { showToast("Enter a topic first.", "error"); return } dashSend(`Conduct comprehensive research on: "${e}"Provide: overview, key concepts, current state, important findings, contrasting viewpoints, and recommended resources.`) }, window.generateOutline = function () { const e = document.getElementById("research-topic")?.value?.trim() || "the research topic"; dashSend(`Generate a detailed research outline for: "${e}". Include main sections, subsections, and key questions.`) }, window.findSources = function () { const e = document.getElementById("research-topic")?.value?.trim() || "the research topic"; dashSend(`What are the best sources, books, papers, websites, and databases for researching: "${e}"?`) }, window.sendNotesToJarvis = function () { const e = document.getElementById("research-notes")?.value?.trim(); if (!e) { showToast("Add notes first.", "error"); return } dashSend(`Review my research notes. Provide insights, fill gaps, correct errors, and suggest areas to explore:${e}`) }, window.clearResearchNotes = function () { const e = document.getElementById("research-notes"); e && (e.value = "", localStorage.removeItem("jarvis-research-notes")) }, window.generateQuestions = function () { const e = document.getElementById("research-topic")?.value?.trim() || "the research topic"; dashSend(`Generate 8-10 deep research questions for: "${e}". Include fundamental and advanced questions.`) }, window.clearQuestions = function () { localStorage.removeItem("jarvis-research-questions"); const e = document.getElementById("research-questions"); e && (e.innerHTML = '<div class="list-ph">Add questions to guide your research</div>') }, window.clearOutline = function () { localStorage.removeItem("jarvis-research-outline"); const e = document.getElementById("research-outline"); e && (e.innerHTML = '<div class="list-ph">Add outline items or ask JARVIS to generate one</div>') }; function resRerender(e, t, n, s) { const o = JSON.parse(localStorage.getItem(e) || "[]"), i = document.getElementById(t); return i && (i.innerHTML = o.map(s).join("") || `<div class="list-ph">${n}</div>`), o } window.addQuestion = function () { const e = document.getElementById("question-input"); if (!e?.value?.trim()) return; const t = JSON.parse(localStorage.getItem("jarvis-research-questions") || "[]"); t.push(e.value.trim()), localStorage.setItem("jarvis-research-questions", JSON.stringify(t)), e.value = "", resRerender("jarvis-research-questions", "research-questions", "Add questions", (n, s) => `<div class="list-item"><span class="li-bullet">\u25CE</span><span>${escHtml(n)}</span><button class="item-del" data-action="removeQuestion" data-arg-json="${s}">\u2715</button></div>`) }, window.removeQuestion = function (e) { const t = JSON.parse(localStorage.getItem("jarvis-research-questions") || "[]"); t.splice(e, 1), localStorage.setItem("jarvis-research-questions", JSON.stringify(t)), resRerender("jarvis-research-questions", "research-questions", "Add questions", (n, s) => `<div class="list-item"><span class="li-bullet">\u25CE</span><span>${escHtml(n)}</span><button class="item-del" data-action="removeQuestion" data-arg-json="${s}">\u2715</button></div>`) }, window.addOutlineItem = function () { const e = document.getElementById("outline-input"); if (!e?.value?.trim()) return; const t = JSON.parse(localStorage.getItem("jarvis-research-outline") || "[]"); t.push(e.value.trim()), localStorage.setItem("jarvis-research-outline", JSON.stringify(t)), e.value = "", resRerender("jarvis-research-outline", "research-outline", "Add outline items", (n, s) => `<div class="list-item"><span class="li-bullet">\u203A</span><span>${escHtml(n)}</span><button class="item-del" data-action="removeOutlineItem" data-arg-json="${s}">\u2715</button></div>`) }, window.removeOutlineItem = function (e) { const t = JSON.parse(localStorage.getItem("jarvis-research-outline") || "[]"); t.splice(e, 1), localStorage.setItem("jarvis-research-outline", JSON.stringify(t)), resRerender("jarvis-research-outline", "research-outline", "Add outline items", (n, s) => `<div class="list-item"><span class="li-bullet">\u203A</span><span>${escHtml(n)}</span><button class="item-del" data-action="removeOutlineItem" data-arg-json="${s}">\u2715</button></div>`) }; function dashAutomation() {
+    const info = getPlatformInfo();
+    const langs = Array.isArray(info.scriptLanguages) && info.scriptLanguages.length > 0 ? info.scriptLanguages : ["python", "bash"];
+    const tpls = getAutoTemplates(info);
     return `<div class="mode-dashboard dash-auto">
     <div class="auto-left">
       <div class="auto-editor-hdr">
-        <select id="auto-lang" class="dash-select">
-          <option value="powershell">PowerShell</option>
-          <option value="python">Python</option>
-          <option value="bash">Bash</option>
-        </select>
+        <select id="auto-lang" class="dash-select">${langs.map(l => `<option value="${escHtml(l)}">${escHtml(langLabel(l))}</option>`).join("")}</select>
         <button class="dash-btn" data-action="clearAutoScript">\u2298 CLEAR</button>
         <button class="dash-btn dash-btn-cyan" data-action="generateAutoScript">\u2B21 GENERATE</button>
         <button class="dash-btn" data-action="scheduleScript">\u23F1 SCHEDULE</button>
@@ -984,15 +1018,13 @@ ${e}
       <textarea id="auto-editor" class="auto-editor-ta" spellcheck="false"
         placeholder="# Write or generate your automation script here\u2026&#10;# Pick a quick template below or ask JARVIS to generate one. JARVIS never executes this script."></textarea>
       <div class="auto-tpls">
-        <span class="tpl-label">QUICK SCRIPTS:</span>${[{ name: "System Info", lang: "powershell", code: "Get-ComputerInfo | Select-Object CsName, OsTotalVisibleMemorySize, OsArchitecture | Format-List" }, { name: "Disk Usage", lang: "powershell", code: 'Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{N="Used(GB)";E={[math]::Round($_.Used/1GB,2)}}, @{N="Free(GB)";E={[math]::Round($_.Free/1GB,2)}} | Format-Table' }, { name: "Top Processes", lang: "powershell", code: 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name, CPU, @{N="Mem(MB)";E={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table' }, { name: "Network Info", lang: "powershell", code: 'Get-NetIPAddress | Where-Object {$_.AddressFamily -eq "IPv4"} | Select-Object IPAddress, InterfaceAlias | Format-Table' }, { name: "Ping Google", lang: "powershell", code: "Test-Connection -ComputerName google.com -Count 4 | Select-Object Address, ResponseTime | Format-Table" }, { name: "Running Services", lang: "powershell", code: 'Get-Service | Where-Object {$_.Status -eq "Running"} | Select-Object Name, Status, DisplayName | Sort-Object Name | Format-Table' }, {
-        name: "File Backup", lang: "powershell", code: `$src = "$env:USERPROFILE\\Documents"
-$dst = "$env:USERPROFILE\\Desktop\\Backup_$(Get-Date -Format "yyyyMMdd_HHmmss")"
-Copy-Item $src $dst -Recurse -Force
-Write-Host "Backup complete: $dst"`}, { name: "Event Log Errors", lang: "powershell", code: "Get-EventLog -LogName System -Newest 5 -EntryType Error | Select-Object TimeGenerated, Source, Message | Format-List" }].map(n => `<button class="auto-tpl-chip" data-action="loadAutoTemplate" data-arg1="${escHtml(n.lang)}" data-arg2="${escHtml(n.code)}">${n.name}</button>`).join("")}
+        <span class="tpl-label">QUICK SCRIPTS:</span>${tpls.map(n => `<button class="auto-tpl-chip" data-action="loadAutoTemplate" data-arg1="${escHtml(n.lang)}" data-arg2="${escHtml(n.code)}">${escHtml(n.name)}</button>`).join("")}
       </div>
     </div>
-  </div>`} function initAutoDash() { return [] } window.loadAutoTemplate = function (e, t) { const n = document.getElementById("auto-lang"); n && (n.value = e); const s = document.getElementById("auto-editor"); s && (s.value = t, s.focus()) }, window.clearAutoScript = function () { const e = document.getElementById("auto-editor"); e && (e.value = "") }, window.generateAutoScript = function () { const e = document.getElementById("auto-lang")?.value || "PowerShell"; dashSend(`Write a ${e} automation script. Suggest 5 useful automations and let me choose, or describe what you need.`) }, window.scheduleScript = function () {
-    const e = document.getElementById("auto-editor")?.value?.trim(); if (!e) { showToast("Write a script first.", "error"); return } dashSend(`How do I schedule this script to run automatically on Windows using Task Scheduler?\`\`\`powershell
+  </div>`} function initAutoDash() { return [] } window.loadAutoTemplate = function (e, t) { const n = document.getElementById("auto-lang"); n && (n.value = e); const s = document.getElementById("auto-editor"); s && (s.value = t, s.focus()) }, window.clearAutoScript = function () { const e = document.getElementById("auto-editor"); e && (e.value = "") }, window.generateAutoScript = function () { const e = document.getElementById("auto-lang")?.value || getPlatformInfo().defaultShellLabel || "Shell"; dashSend(`Write a ${e} automation script. Suggest 5 useful automations and let me choose, or describe what you need.`) }, window.scheduleScript = function () {
+    const e = document.getElementById("auto-editor")?.value?.trim(); if (!e) { showToast("Write a script first.", "error"); return }
+    const info = getPlatformInfo();
+    dashSend(`How do I schedule this script automatically with JARVIS Scheduler or my host (${info.defaultShellLabel})?\`\`\`${info.defaultShell || "sh"}
 ${e}
 \`\`\``)
   }; function dashBusiness() {
@@ -1699,10 +1731,10 @@ ${e}\u26A0 Note: ${state.model} is not a vision model. Switch to llava or moondr
 
           <div class="sec-section-title" style="margin-top:16px">HARD BOUNDARIES (Always Active)</div>
           <div class="sec-boundary-list">
-            <div class="sec-boundary-item">\u{1F6AB} <span>System directories blocked (C:\\Windows, Program Files, System32)</span></div>
+            <div class="sec-boundary-item">\u{1F6AB} <span>OS system &amp; application directories blocked</span></div>
             <div class="sec-boundary-item">\u{1F6AB} <span>Credential files blocked (.env, .pem, id_rsa, .key, SSH)</span></div>
-            <div class="sec-boundary-item">\u{1F6AB} <span>Destructive commands blocked (format, del /f/s/q C:\\, rm -rf /)</span></div>
-            <div class="sec-boundary-item">\u{1F6AB} <span>System processes protected (csrss, lsass, winlogon, svchost)</span></div>
+            <div class="sec-boundary-item">\u{1F6AB} <span>Destructive disk/system commands blocked (format, wipe, rm -rf /)</span></div>
+            <div class="sec-boundary-item">\u{1F6AB} <span>Critical OS &amp; desktop runtime processes protected</span></div>
             <div class="sec-boundary-item">\u26A0 <span>Sensitive commands require confirmation before execution</span></div>
             <div class="sec-boundary-item">\u23F1 <span>Rate limited: max 10 terminal/min, 30 web search/min</span></div>
           </div>

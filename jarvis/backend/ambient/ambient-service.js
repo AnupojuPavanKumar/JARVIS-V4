@@ -8,10 +8,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+  AUTOSTART_ARG,
+  HIDDEN_ARG,
+  buildLoginItemSettings,
+  createAutostartAdapter,
+  shouldStartHidden,
+} = require('../../platform/autostart');
+const { detectHostPlatformId } = require('../../platform/host');
 
-const AUTOSTART_ARG = '--jarvis-autostart';
-const HIDDEN_ARG = '--jarvis-hidden';
-const SUPPORTED_PLATFORMS = new Set(['win32', 'darwin']);
 const RESUME_DEDUPE_MS = 1500;
 const CONFIG_VERSION = 2;
 const DEFAULT_START_HIDDEN = true;
@@ -19,65 +24,6 @@ const DEFAULT_START_HIDDEN = true;
 function errorMessage(error) {
   const message = error instanceof Error ? error.message : String(error);
   return message.slice(0, 300);
-}
-
-function loginItemArgsFor(app) {
-  const args = [];
-  // A development launch is `electron.exe <appPath>`. A packaged launch is
-  // `JARVIS.exe`; both must be represented correctly in the login item.
-  if (app && app.isPackaged !== true && typeof app.getAppPath === 'function') {
-    args.push(app.getAppPath());
-  }
-  args.push(AUTOSTART_ARG);
-  // The hidden-start preference is read from ambient-config.json at launch.
-  // Keeping it out of the login-item args means changing the preference does
-  // not make Electron's getLoginItemSettings() readback report "off".
-  return args;
-}
-
-function buildLoginItemSettings({
-  app,
-  platform = process.platform,
-  enabled = false,
-  execPath = process.execPath,
-} = {}) {
-  if (!app || typeof app !== 'object') {
-    throw new Error('buildLoginItemSettings requires an app handle');
-  }
-
-  const openAtLogin = enabled === true;
-  if (platform === 'darwin') {
-    // macOS does not accept command-line arguments for the main app login item.
-    // startHidden is applied from the persisted preference when macOS reports
-    // that the app was opened at login.
-    return { openAtLogin };
-  }
-
-  // Deliberately no `name`: Electron's getLoginItemSettings() checks the
-  // Windows Run value named after the app's AppUserModelId. main.js pins that
-  // id to JARVIS, so the readback sees the same entry that setLoginItemSettings
-  // writes. Passing a separate name here would make the toggle appear to fail.
-  return {
-    openAtLogin,
-    path: execPath,
-    args: loginItemArgsFor(app),
-    enabled: openAtLogin,
-  };
-}
-
-function shouldStartHidden({
-  argv = [],
-  platform = process.platform,
-  startHidden = DEFAULT_START_HIDDEN,
-  loginItemSettings = {},
-} = {}) {
-  const args = Array.isArray(argv) ? argv : [];
-  if (args.includes(HIDDEN_ARG)) return true;
-  if (startHidden !== true) return false;
-
-  const openedAtLogin = args.includes(AUTOSTART_ARG)
-    || (platform === 'darwin' && loginItemSettings && loginItemSettings.wasOpenedAtLogin === true);
-  return openedAtLogin;
 }
 
 class AmbientService {
@@ -89,12 +35,21 @@ class AmbientService {
     configPath = null,
     audit = () => {},
     logger = console,
-    platform = process.platform,
+    platform = null,
+    autostart = null,
+    home = undefined,
+    env = process.env,
+    fsImpl = fs,
     argv = process.argv,
     now = Date.now,
     execPath = process.execPath,
   } = {}) {
     if (!app) throw new Error('AmbientService requires an app handle');
+
+    const platformAdapter = platform && typeof platform === 'object' ? platform : null;
+    const platformId = platformAdapter
+      ? platformAdapter.id
+      : (typeof platform === 'string' && platform ? platform : detectHostPlatformId());
 
     this.app = app;
     this.powerMonitor = powerMonitor;
@@ -105,7 +60,21 @@ class AmbientService {
     this.configPath = configPath || path.join(app.getPath('userData'), 'ambient-config.json');
     this.audit = typeof audit === 'function' ? audit : () => {};
     this.logger = logger || console;
-    this.platform = platform;
+    this.platform = platformId;
+    this.autostart = autostart
+      || (platformAdapter && platformAdapter.autostart && platformAdapter.autostart.supported === true
+        ? platformAdapter.autostart
+        : null)
+      || createAutostartAdapter({
+        app,
+        platformId,
+        execPath,
+        home: typeof home === 'string'
+          ? home
+          : (platformAdapter && platformAdapter.paths && platformAdapter.paths.home),
+        env,
+        fsImpl,
+      });
     this.argv = Array.isArray(argv) ? [...argv] : [];
     this.now = typeof now === 'function' ? now : Date.now;
     this.execPath = execPath;
@@ -125,7 +94,7 @@ class AmbientService {
   }
 
   isSupported() {
-    return SUPPORTED_PLATFORMS.has(this.platform);
+    return Boolean(this.autostart && this.autostart.supported === true);
   }
 
   async init() {
@@ -186,22 +155,25 @@ class AmbientService {
       return { ok: false, error: 'startHidden must be a boolean' };
     }
     if (!this.isSupported()) {
+      const status = this.getStatus();
+      const reason = (this.autostart && this.autostart.readStatus && this.autostart.readStatus().reason)
+        || 'Auto-start is not supported on this platform.';
       return {
-        ...this.getStatus(),
+        ...status,
         ok: false,
         supported: false,
-        error: 'Auto-start is not supported on this platform.',
+        error: reason,
       };
     }
 
     const nextHidden = startHidden === undefined ? this.startHidden : startHidden;
     try {
-      this.app.setLoginItemSettings(buildLoginItemSettings({
-        app: this.app,
-        platform: this.platform,
-        enabled,
-        execPath: this.execPath,
-      }));
+      const res = await this.autostart.set(enabled);
+      if (!res || res.ok !== true) {
+        const message = (res && res.reason) || 'Could not update auto-start';
+        this.audit('AMBIENT_AUTOSTART', `enabled=${enabled} error=${message}`, 'ERROR');
+        return { ...this.getStatus(), ok: false, error: message };
+      }
       this.startHidden = nextHidden;
       await this._saveConfig();
       this.audit(
@@ -336,29 +308,15 @@ class AmbientService {
   }
 
   _loginItemSettings() {
-    if (!this.isSupported() || !this.app || typeof this.app.getLoginItemSettings !== 'function') {
+    if (!this.isSupported() || !this.autostart) {
       return {};
     }
     try {
-      const baseArgs = loginItemArgsFor(this.app);
-      const options = this.platform === 'win32'
-        ? {
-          path: this.execPath,
-          args: baseArgs,
-        }
-        : undefined;
-      const settings = this.app.getLoginItemSettings(options) || {};
-      if (this.platform !== 'win32' || settings.openAtLogin === true) {
-        return settings;
+      if (typeof this.autostart.readStatus === 'function') {
+        const status = this.autostart.readStatus();
+        return (status && status.raw) || { openAtLogin: Boolean(status && status.enabled) };
       }
-
-      // Older builds encoded the hidden preference in the login-item args.
-      // Read that variant too so an upgrade does not report auto-start as off.
-      const legacy = this.app.getLoginItemSettings({
-        path: this.execPath,
-        args: [...baseArgs, HIDDEN_ARG],
-      }) || {};
-      return legacy.openAtLogin === true ? legacy : settings;
+      return {};
     } catch (error) {
       (this.logger.warn || this.logger.log || (() => {}))(
         `[AMBIENT] Could not read login item settings: ${errorMessage(error)}`

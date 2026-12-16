@@ -49,6 +49,7 @@ const { createIpcGuard } = require('./backend/security/ipc-guard');
 const { createProjectRegistry } = require('./backend/security/project-registry');
 const { attachRendererSessionGuards } = require('./backend/security/renderer-guards');
 const { createPlatform } = require('./platform');
+const { toPlatformInfo, PLATFORM_INFO_ARG_PREFIX } = require('./platform/contract');
 
 // Keep the existing development data directory when running the packaged
 // JARVIS.exe. Electron would otherwise switch from `jarvis-ai-os` to a
@@ -399,6 +400,9 @@ function createWindow({ startHidden = false } = {}) {
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: [
+        `${PLATFORM_INFO_ARG_PREFIX}${Buffer.from(JSON.stringify(toPlatformInfo(platform))).toString('base64url')}`,
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       // The trusted renderer must not be able to attach guest web content.
@@ -783,7 +787,7 @@ app.whenReady().then(async () => {
       configPath: path.join(platform.paths.userData, 'ambient-config.json'),
       audit: secAudit,
       logger: console,
-      platform: process.platform,
+      platform,
       argv: process.argv,
     });
     await ambientService.init();
