@@ -352,3 +352,20 @@ test('P0-5 sanitizer: only documented untrusted containers are guarded by defaul
   assert.match(UNTRUSTED_SELECTOR, /\.think-content/);
   assert.match(UNTRUSTED_SELECTOR, /\[data-untrusted-content\]/);
 });
+
+test('S1-07: vendored DOMPurify matches patched dependency and renderer avoids unsafe badge/drop/git chaining', () => {
+  const root = path.join(__dirname, '..');
+  const pkg = require(path.join(root, 'node_modules', 'dompurify', 'package.json'));
+  const parts = String(pkg.version).split('.').map(n => parseInt(n, 10) || 0);
+  const atLeast3419 = parts[0] > 3 || (parts[0] === 3 && (parts[1] > 4 || (parts[1] === 4 && parts[2] >= 19)));
+  assert.equal(atLeast3419, true, `expected dompurify >= 3.4.19, got ${pkg.version}`);
+
+  const distBuf = fs.readFileSync(path.join(root, 'node_modules', 'dompurify', 'dist', 'purify.min.js'));
+  const vendorBuf = fs.readFileSync(path.join(root, 'renderer', 'vendor', 'purify.min.js'));
+  assert.equal(Buffer.compare(distBuf, vendorBuf), 0, 'renderer/vendor/purify.min.js must match installed dompurify');
+
+  const rendererSrc = fs.readFileSync(path.join(root, 'renderer', 'renderer.js'), 'utf8');
+  assert.doesNotMatch(rendererSrc, /e\.innerHTML\s*=\s*`[^`]*state\.projectContext\.name/);
+  assert.doesNotMatch(rendererSrc, /FDROP_ALLOWED\s*=\s*new Set\([^)]*"env"/);
+  assert.doesNotMatch(rendererSrc, /git add -A && git commit/);
+});

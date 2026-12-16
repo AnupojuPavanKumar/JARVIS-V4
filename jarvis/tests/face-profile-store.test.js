@@ -150,3 +150,19 @@ test('face store: cosine similarity and validators handle malformed input', () =
   assert.match(validateEmbedding('x'), /array/i);
   assert.match(validateEmbeddings([vector(1), vector(1, 256)]), /inconsistent/i);
 });
+
+test('S1-05: face store rejects weak basic_text safeStorage backend', async t => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const weakSafeStorage = {
+    ...fakeSafeStorage(true),
+    getSelectedStorageBackend: () => 'basic_text',
+  };
+  const faceStore = store(dir, weakSafeStorage);
+  const status = await faceStore.getStatus();
+  assert.equal(status.available, false);
+  const enroll = await faceStore.enroll([vector(1)]);
+  assert.equal(enroll.ok, false);
+  assert.match(enroll.error, /encryption is unavailable/i);
+  assert.equal(fs.existsSync(path.join(dir, PROFILE_FILE)), false);
+});

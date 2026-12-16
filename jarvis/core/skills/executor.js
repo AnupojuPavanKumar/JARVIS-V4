@@ -45,6 +45,7 @@ function executeSkill({
   skill,
   args = {},
   skillsDir,
+  workspaceRoot = null,
   spawnImpl = spawn,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   stdoutCapBytes = DEFAULT_STDOUT_CAP_BYTES,
@@ -114,11 +115,19 @@ function executeSkill({
   }
 
   return new Promise(resolve => {
+    const childEnv = { ...process.env };
+    if (typeof workspaceRoot === 'string' && workspaceRoot.trim()) {
+      childEnv.JARVIS_WORKSPACE_ROOT = workspaceRoot.trim();
+    } else {
+      delete childEnv.JARVIS_WORKSPACE_ROOT;
+    }
+
     let child;
     try {
       child = spawnImpl(runner, [resolved.scriptPath, argsStr], {
         shell: false,
         windowsHide: true,
+        env: childEnv,
       });
     } catch (error) {
       resolve({

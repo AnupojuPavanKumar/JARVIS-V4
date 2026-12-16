@@ -189,6 +189,7 @@ module.exports = function registerAgentController({
   documentIndex = null,
   memoryStore = null,
   memoryStoreProvider = null,
+  projectRegistry = null,
 } = {}) {
   if (!ipcMain || typeof ipcMain.handle !== 'function') {
     throw new Error('registerAgentController requires ipcMain');
@@ -375,6 +376,13 @@ module.exports = function registerAgentController({
     const toolMode = sanitizeToolMode(request?.toolMode) || sanitizeToolMode(runtimeMeta.toolMode);
     const verify = request?.verify === true || runtimeMeta.verify === true;
 
+    const rawProject = request?.projectContext && typeof request.projectContext === 'object'
+      ? request.projectContext
+      : undefined;
+    const trustedProject = projectRegistry && rawProject?.projectId && rawProject?.token
+      ? projectRegistry.get(rawProject.projectId, rawProject.token)
+      : null;
+
     return {
       mode: sanitizeString(request?.mode, 40) || runtimeMeta.mode || 'general',
       purpose: sanitizeString(request?.purpose, 40) || runtimeMeta.purpose || 'agent',
@@ -384,9 +392,8 @@ module.exports = function registerAgentController({
         ? request.systemSpecs
         : undefined,
       memory: [],
-      projectContext: request?.projectContext && typeof request.projectContext === 'object'
-        ? request.projectContext
-        : undefined,
+      projectContext: rawProject,
+      ...(trustedProject ? { workspaceRoot: trustedProject.rootPath } : {}),
       webSearchContext: sanitizeString(request?.webSearchContext, 4000) || undefined,
       deepWorkEnabled,
       usePlanner,

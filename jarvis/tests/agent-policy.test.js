@@ -37,6 +37,32 @@ test('validateArgs rejects unknown, missing, wrong-type, and out-of-enum args', 
   assert.match(validateArgs(enumSkill, { mode: 'turbo' }), /must be one of/);
 });
 
+test('S1-02: validateArgs rejects prototype-chain keys, nested dangerous keys, and non-finite numbers', () => {
+  assert.match(validateArgs(readSkill, { constructor: {} }), /Disallowed param/);
+  assert.match(validateArgs(readSkill, { toString: 'x' }), /Unknown param/);
+  assert.match(validateArgs(readSkill, { valueOf: 'x' }), /Unknown param/);
+  assert.match(validateArgs(readSkill, JSON.parse('{"__proto__":{"polluted":true}}')), /Disallowed param/);
+  assert.match(validateArgs(readSkill, []), /Invalid args object/);
+  assert.match(validateArgs(readSkill, null), /Invalid args object/);
+
+  const nestedSkill = {
+    id: 'nested',
+    risk: 'read',
+    params: {
+      payload: { type: 'object', required: true },
+      count: { type: 'number', required: false },
+    },
+  };
+  assert.match(
+    validateArgs(nestedSkill, { payload: JSON.parse('{"__proto__":{"x":1}}') }),
+    /Disallowed key/
+  );
+  assert.match(validateArgs(nestedSkill, { payload: [] }), /must be an object/);
+  assert.match(validateArgs(nestedSkill, { payload: {}, count: Number.NaN }), /finite number/);
+  assert.match(validateArgs(nestedSkill, { payload: {}, count: Number.POSITIVE_INFINITY }), /finite number/);
+  assert.equal(validateArgs(nestedSkill, { payload: { ok: true }, count: 3 }), null);
+});
+
 test('AgentTaskStore mints, aborts, and evicts task records', async () => {
   const store = new AgentTaskStore({ ttlMs: 1 });
   const id = store.mintTaskId();

@@ -16,7 +16,7 @@
 /** @typedef {'unknown'} UnknownPlatformId */
 /** @typedef {'powershell' | 'zsh' | 'bash' | 'sh'} ShellKind */
 
-const PLATFORM_CONTRACT_VERSION = 1;
+const PLATFORM_CONTRACT_VERSION = 2;
 
 const PLATFORM_IDS = Object.freeze(['win32', 'darwin', 'linux']);
 const UNKNOWN_PLATFORM_ID = 'unknown';
@@ -136,6 +136,9 @@ function validatePlatformAdapter(adapter) {
     if (typeof adapter.shell.run !== 'function') {
       errors.push('shell.run must be a function');
     }
+    if (typeof adapter.shell.launch !== 'function') {
+      errors.push('shell.launch must be a function');
+    }
   }
 
   if (!adapter.processes || typeof adapter.processes !== 'object') {
@@ -143,7 +146,18 @@ function validatePlatformAdapter(adapter) {
   } else {
     if (typeof adapter.processes.list !== 'function') errors.push('processes.list must be a function');
     if (typeof adapter.processes.killTree !== 'function') errors.push('processes.killTree must be a function');
+    if (typeof adapter.processes.terminate !== 'function') errors.push('processes.terminate must be a function');
+    if (typeof adapter.processes.killByName !== 'function') errors.push('processes.killByName must be a function');
+    if (typeof adapter.processes.terminateChild !== 'function') errors.push('processes.terminateChild must be a function');
     if (typeof adapter.processes.isProtected !== 'function') errors.push('processes.isProtected must be a function');
+  }
+
+  if (!adapter.apps || typeof adapter.apps !== 'object') {
+    errors.push('apps must be an object');
+  } else {
+    if (typeof adapter.apps.isAllowed !== 'function') errors.push('apps.isAllowed must be a function');
+    if (typeof adapter.apps.open !== 'function') errors.push('apps.open must be a function');
+    if (typeof adapter.apps.openUrl !== 'function') errors.push('apps.openUrl must be a function');
   }
 
   if (!adapter.autostart || typeof adapter.autostart !== 'object') {

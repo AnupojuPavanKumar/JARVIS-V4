@@ -911,6 +911,19 @@ input, textarea, select { font-family: inherit; }
   border-bottom: 1px solid var(--border);
   gap: 12px;
   backdrop-filter: blur(10px);
+  overflow: visible;
+}
+#top-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, var(--cyan) 50%, transparent 100%);
+  opacity: 0.45;
+  transform: scaleX(0.32) translateX(-110%);
 }
 
 #top-left, #top-right { display: flex; align-items: center; gap: 12px; flex: 1; }
@@ -3866,137 +3879,670 @@ html.font-xl{font-size:18px}
 .kanban-board-hdr{display:flex;align-items:center;justify-content:space-between}
 .kanban-board-title{font-family:var(--font-ui);font-size:10px;font-weight:700;letter-spacing:0.15em;color:var(--text-muted)}
 
-/* --- Calm Boot Sequence --- */
+/* --- Telemetry Lattice Boot Sequence --- */
 #boot-screen {
-  position: fixed; inset: 0; z-index: 9998;
+  --boot-spring: linear(
+    0, 0.008 1.2%, 0.032 2.4%, 0.135 5%, 0.562 11.4%,
+    0.858 17.2%, 1.031 23.2%, 1.078 27.6%, 1.076 31.8%,
+    1.012 43.2%, 0.991 51.6%, 1.003 65.4%, 1
+  );
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   background:
-    radial-gradient(circle at 50% 42%, var(--cyan-soft), transparent 46%),
-    linear-gradient(180deg, #02080d 0%, #010409 100%);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  transition: opacity 0.8s ease-out, filter 0.8s ease-out;
+    linear-gradient(135deg, rgba(0, 212, 255, 0.06) 0%, transparent 42%, rgba(0, 119, 255, 0.05) 100%),
+    linear-gradient(180deg, #020810 0%, #010409 100%);
+  opacity: 1;
+  transition: opacity 0.55s ease-out;
 }
-#boot-screen::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px);
-  opacity: 0.5;
+@supports not (animation-timing-function: linear(0, 1)) {
+  #boot-screen {
+    --boot-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
+  }
+}
+@starting-style {
+  #boot-screen:not(.hidden) {
+    opacity: 0;
+  }
 }
 #boot-screen.hidden {
-  opacity: 0; filter: blur(3px); pointer-events: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.boot-horizon-grid {
+  position: absolute;
+  inset: -12% -18% -38%;
+  opacity: 0.42;
+  background-image:
+    linear-gradient(to right, rgba(0, 212, 255, 0.075) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 212, 255, 0.075) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(180deg, transparent 5%, rgba(0, 0, 0, 0.85) 45%, transparent 95%);
+  transform: perspective(760px) rotateX(60deg) translate3d(0, 16%, 0);
+  transform-origin: 50% 60%;
+}
+.boot-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent 5%, var(--cyan-dim) 32%, #ecfaff 50%, var(--cyan-dim) 68%, transparent 95%);
+  box-shadow: 0 0 22px var(--cyan-glow), 0 0 6px var(--cyan);
+}
+.boot-curtain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: #01050b;
+  border-color: var(--cyan-soft);
+  border-style: solid;
+  border-width: 0;
+  transform: translate3d(0, 0, 0);
+  opacity: 0;
+  transition: transform 0.62s cubic-bezier(0.7, 0, 0.25, 1), opacity 0.45s ease-out;
+}
+.boot-curtain-top {
+  top: 0;
+  border-bottom-width: 1px;
+}
+.boot-curtain-bottom {
+  bottom: 0;
+  border-top-width: 1px;
+}
+#boot-screen.closing .boot-curtain-top {
+  opacity: 0.92;
+  transform: translate3d(0, -104%, 0);
+}
+#boot-screen.closing .boot-curtain-bottom {
+  opacity: 0.92;
+  transform: translate3d(0, 104%, 0);
+}
+#boot-screen.closing #boot-core-flash {
+  opacity: 0;
+  transform: scale3d(1.045, 1.045, 1);
+  transition: opacity 0.42s ease-out, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+#boot-screen.closing #boot-terminal,
+#boot-screen.closing .boot-progress-wrap,
+#boot-screen.closing .boot-frame {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  transition: opacity 0.3s ease-out, transform 0.35s ease-out;
+}
+
+.boot-frame {
+  position: absolute;
+  inset: clamp(20px, 4vw, 44px);
+  pointer-events: none;
+}
+.boot-top-block {
+  position: absolute;
+  top: 10px;
+  left: 34px;
+  right: 34px;
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--cyan-soft);
+  border-bottom: 1px solid rgba(0, 212, 255, 0.12);
+  background: linear-gradient(90deg, rgba(0, 212, 255, 0.06), rgba(0, 212, 255, 0.015) 50%, rgba(0, 212, 255, 0.06));
+}
+.boot-top-left,
+.boot-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.boot-top-glyph {
+  font-size: 13px;
+  color: var(--cyan);
+  display: inline-block;
+}
+.boot-top-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.22em;
+  color: rgba(223, 240, 255, 0.62);
+  white-space: nowrap;
+}
+.boot-top-spine {
+  position: relative;
+  height: 1px;
+  background: rgba(0, 212, 255, 0.18);
+  overflow: hidden;
+}
+.boot-top-spine-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--cyan), #ffffff, transparent);
+}
+.boot-top-center {
+  padding: 2px 12px;
+  border: 1px solid var(--cyan-soft);
+  background: rgba(1, 10, 22, 0.85);
+}
+.boot-phase-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  color: var(--cyan);
+}
+#boot-screen.closing .boot-phase-label,
+#boot-screen:has(#boot-core-flash.ignite) .boot-phase-label {
+  color: var(--green);
+}
+.boot-top-meters {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 11px;
+}
+.boot-top-meters > span {
+  --stagger-time: 0.1s;
+  width: 3px;
+  height: 10px;
+  background: var(--cyan);
+  transform-origin: bottom;
+}
+.boot-bracket {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-color: var(--cyan-dim);
+  border-style: solid;
+  border-width: 0;
+  opacity: 0.9;
+}
+.boot-bracket-tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.boot-bracket-tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.boot-bracket-bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.boot-bracket-br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
+
+.boot-rail {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transform: translateY(-50%);
+}
+.boot-rail-left { left: 8px; }
+.boot-rail-right { right: 8px; }
+.boot-tick {
+  width: 14px;
+  height: 2px;
+  background: var(--cyan-soft);
+  transform-origin: center;
+}
+.boot-rail-right .boot-tick {
+  margin-left: auto;
 }
 
 #boot-core-flash {
-  position: relative; z-index: 1;
-  display: flex; flex-direction: column; align-items: center; gap: 28px;
-  opacity: 0; animation: bootFadeIn 1.2s ease-out 0.15s forwards;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
 }
-#boot-core-flash.ignite .boot-core {
-  box-shadow: 0 0 28px var(--cyan-glow), 0 0 90px var(--cyan-soft);
-  transition: box-shadow 0.35s ease-out;
-}
-#boot-core-flash.ignite .boot-name {
-  color: #ffffff;
-  text-shadow: 0 0 24px var(--cyan-glow);
-  transition: color 0.35s ease-out, text-shadow 0.35s ease-out;
-}
-
 .boot-emblem {
-  position: relative; width: 148px; height: 148px;
-  display: grid; place-items: center;
+  position: relative;
+  width: 220px;
+  height: 220px;
+  display: grid;
+  place-items: center;
 }
-.boot-orbit {
-  position: absolute; border-radius: 50%;
-  border: 1px solid var(--cyan-soft);
+.boot-lattice-svg {
+  width: 220px;
+  height: 220px;
+  overflow: visible;
+  filter: drop-shadow(0 0 12px var(--cyan-soft));
 }
-.boot-orbit-outer {
-  inset: 0;
-  border-top-color: var(--cyan-dim);
-  border-right-color: transparent;
-  animation: bootOrbit 14s linear infinite;
+.boot-oct-outer {
+  stroke: var(--cyan-dim);
+  stroke-width: 1.5;
+  stroke-dasharray: 560;
+  stroke-dashoffset: 0;
 }
-.boot-orbit-inner {
-  inset: 18px;
-  border-style: dashed;
-  border-color: var(--cyan-soft);
-  animation: bootOrbitReverse 20s linear infinite;
+.boot-oct-mid {
+  stroke: rgba(0, 212, 255, 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 6 5;
 }
-.boot-core {
-  width: 48px; height: 48px; border-radius: 50%;
-  background: radial-gradient(circle at 38% 32%, #f4feff 0%, #7fe9ff 16%, var(--cyan) 38%, rgba(0, 90, 120, 0.55) 70%, rgba(0, 20, 30, 0.1) 72%);
-  box-shadow: 0 0 20px var(--cyan-glow), 0 0 60px var(--cyan-soft);
-  animation: bootCoreBreathe 3.6s ease-in-out infinite;
+.boot-chevron {
+  stroke: var(--cyan);
+  stroke-width: 2.2;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+.boot-diamond-frame {
+  stroke: rgba(236, 250, 255, 0.72);
+  stroke-width: 1.4;
+  fill: rgba(0, 212, 255, 0.04);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.boot-prism-core {
+  stroke: #ecfaff;
+  stroke-width: 1.6;
+  fill: rgba(0, 212, 255, 0.24);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.boot-axis {
+  stroke: var(--cyan-soft);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.boot-equalizer {
+  position: absolute;
+  bottom: 14px;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 16px;
+}
+.boot-equalizer > span {
+  --stagger-time: 0.09s;
+  width: 3px;
+  height: 14px;
+  background: var(--cyan);
+  opacity: 0.72;
+  transform-origin: bottom;
 }
 
 .boot-wordmark {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.boot-wordmark-line {
+  overflow: hidden;
+  padding: 2px 0;
 }
 .boot-name {
-  padding-left: 0.38em;
-  font-family: var(--font-heading); font-size: clamp(20px, 2.4vw, 30px); font-weight: 600;
-  letter-spacing: 0.38em; color: #e8fbff;
+  display: inline-block;
+  padding-left: 0.42em;
+  font-family: var(--font-heading);
+  font-size: clamp(24px, 3vw, 36px);
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  color: #e8fbff;
   text-shadow: 0 0 18px var(--cyan-glow);
 }
+.boot-wordmark-rule {
+  width: min(260px, 52vw);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+  transform-origin: center;
+}
 .boot-sub {
-  padding-left: 0.32em;
-  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.32em;
-  color: rgba(223, 240, 255, 0.38);
+  padding-left: 0.36em;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.36em;
+  color: rgba(223, 240, 255, 0.56);
+}
+
+#boot-core-flash.ignite .boot-prism-core {
+  fill: rgba(0, 255, 136, 0.34);
+  stroke: #ffffff;
+  filter: drop-shadow(0 0 16px var(--green));
+  transition: fill 0.3s ease-out, stroke 0.3s ease-out, filter 0.3s ease-out;
+}
+#boot-core-flash.ignite .boot-chevron {
+  stroke: var(--green);
+  transition: stroke 0.3s ease-out;
+}
+#boot-core-flash.ignite .boot-name {
+  color: #ffffff;
+  text-shadow: 0 0 26px var(--cyan);
+  transition: color 0.3s ease-out, text-shadow 0.3s ease-out;
 }
 
 #boot-terminal {
-  position: absolute; left: clamp(28px, 6vw, 84px); bottom: clamp(86px, 12vh, 128px);
-  width: min(420px, calc(100vw - 56px));
-  font-family: var(--font-mono); font-size: 11.5px; line-height: 2;
-  letter-spacing: 0.08em; color: rgba(223, 240, 255, 0.62);
-  opacity: 0; animation: bootFadeIn 0.9s ease-out 0.5s forwards;
+  position: relative;
+  z-index: 2;
+  margin-top: 26px;
+  width: min(460px, calc(100vw - 64px));
+  min-height: 120px;
+  padding: 12px 16px;
+  border-left: 2px solid var(--cyan-dim);
+  background: linear-gradient(90deg, rgba(0, 212, 255, 0.06), transparent 85%);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.85;
+  letter-spacing: 0.07em;
+  color: rgba(223, 240, 255, 0.72);
 }
 .boot-line {
-  opacity: 0; transform: translateY(5px);
-  transition: opacity 0.5s ease-out, transform 0.5s ease-out;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  opacity: 0;
+  transform: translate3d(-10px, 0, 0);
+  transition: opacity 0.28s ease-out, transform 0.32s var(--boot-spring);
 }
-.boot-line.visible { opacity: 1; transform: none; }
-.boot-line::before {
-  content: "\203A"; margin-right: 9px;
-  color: var(--cyan); opacity: 0.5;
+.boot-line.visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+.boot-line-msg::before {
+  content: "\25B8";
+  margin-right: 9px;
+  color: var(--cyan);
+}
+.boot-line-status {
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--green);
+  opacity: 0.85;
 }
 
+.boot-progress-wrap {
+  position: relative;
+  z-index: 2;
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
 .boot-progress {
-  position: absolute; left: 50%; bottom: 48px;
-  width: min(280px, 44vw); height: 1px;
-  transform: translateX(-50%);
-  background: var(--cyan-soft); overflow: hidden;
+  width: min(320px, 56vw);
+  height: 2px;
+  background: var(--cyan-soft);
+  overflow: hidden;
 }
 #boot-progress-fill {
-  display: block; width: 0; height: 100%;
-  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
-  box-shadow: 0 0 10px var(--cyan-glow);
-  transition: width 0.45s ease-out;
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, var(--blue), var(--cyan), #ffffff);
+  box-shadow: 0 0 12px var(--cyan-glow);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.boot-skip-hint {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.24em;
+  color: rgba(223, 240, 255, 0.35);
 }
 
-@keyframes bootFadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes bootOrbit {
-  to { transform: rotate(360deg); }
-}
-@keyframes bootOrbitReverse {
-  to { transform: rotate(-360deg); }
-}
-@keyframes bootCoreBreathe {
-  0%, 100% { transform: scale(0.96); opacity: 0.85; }
-  50% { transform: scale(1.04); opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .boot-horizon-grid {
+    animation: bootGridGlide 10s linear infinite;
+  }
+  .boot-top-block {
+    animation: bootTopDrop 0.65s var(--boot-spring) 0.08s both;
+  }
+  .boot-top-glyph {
+    animation: bootGlyphPulse 2.6s ease-in-out infinite;
+  }
+  .boot-top-spine-beam {
+    animation: bootSpineSweep 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  .boot-top-spine-beam-r {
+    animation-direction: reverse;
+  }
+  .boot-top-meters > span {
+    animation: bootBarEq 0.85s ease-in-out infinite alternate;
+    animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
+  }
+  .boot-scan-beam {
+    animation: bootBeamSweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) 0.1s 1 forwards;
+  }
+  .boot-bracket-tl { animation: bootSnapTL 0.55s var(--boot-spring) 0.08s both; }
+  .boot-bracket-tr { animation: bootSnapTR 0.55s var(--boot-spring) 0.12s both; }
+  .boot-bracket-bl { animation: bootSnapBL 0.55s var(--boot-spring) 0.16s both; }
+  .boot-bracket-br { animation: bootSnapBR 0.55s var(--boot-spring) 0.2s both; }
+
+  .boot-tick {
+    --stagger-time: 0.08s;
+    animation: bootTickPulse 1.8s ease-in-out infinite alternate;
+    animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
+  }
+  .boot-oct-outer {
+    transform-origin: center;
+    animation: bootOctDraw 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both, bootOctFloat 6s ease-in-out 1s infinite alternate;
+  }
+  .boot-oct-mid {
+    transform-origin: center;
+    animation: bootLatticeStep 18s steps(24) infinite;
+  }
+  .boot-chevron-n { animation: bootChevInN 0.6s var(--boot-spring) 0.3s both, bootChevHoldY 3.2s ease-in-out 1s infinite alternate; }
+  .boot-chevron-s { animation: bootChevInS 0.6s var(--boot-spring) 0.34s both, bootChevHoldYRev 3.2s ease-in-out 1s infinite alternate; }
+  .boot-chevron-w { animation: bootChevInW 0.6s var(--boot-spring) 0.38s both, bootChevHoldX 3.2s ease-in-out 1s infinite alternate; }
+  .boot-chevron-e { animation: bootChevInE 0.6s var(--boot-spring) 0.42s both, bootChevHoldXRev 3.2s ease-in-out 1s infinite alternate; }
+  .boot-diamond-frame {
+    animation: bootDiamondLock 0.7s var(--boot-spring) 0.24s both;
+  }
+  .boot-prism-core {
+    animation: bootPrismLock 0.7s var(--boot-spring) 0.36s both, bootPrismIdle 2.8s ease-in-out 1.1s infinite;
+  }
+  .boot-equalizer > span {
+    animation: bootBarEq 0.9s ease-in-out infinite alternate;
+    animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
+  }
+  .boot-name {
+    animation: bootWordmarkReveal 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+  }
+  .boot-wordmark-rule {
+    animation: bootRuleExpand 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both;
+  }
+
+  /* Post-intro workspace reveal (top block & shell cascade) */
+  #top-bar::after {
+    animation: topBarScan 6.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  body.hud-entering #titlebar-brand {
+    animation: hudTopEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  body.hud-entering #top-left > *,
+  body.hud-entering #top-center,
+  body.hud-entering #top-right > * {
+    --stagger-time: 0.055s;
+    animation: hudTopItemIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(var(--sibling-index, 1) * var(--stagger-time));
+  }
+  body.hud-entering #sidebar {
+    animation: hudSideEnter 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+  }
+  body.hud-entering #workspace-body {
+    animation: hudBodyEnter 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+  }
+
+  @supports (animation-delay: calc(sibling-index() * 0.1s)) {
+    .boot-tick,
+    .boot-equalizer > span,
+    .boot-top-meters > span,
+    body.hud-entering #top-left > *,
+    body.hud-entering #top-right > * {
+      animation-delay: calc(sibling-index() * var(--stagger-time));
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #boot-screen,
-  #boot-core-flash,
-  #boot-terminal,
-  .boot-orbit,
-  .boot-core {
-    animation: none !important;
+  #boot-screen {
+    transition-duration: 0.18s;
   }
-  #boot-core-flash,
-  #boot-terminal { opacity: 1; }
-  .boot-line { opacity: 1; transform: none; transition: none; }
+  #boot-screen.closing #boot-core-flash,
+  #boot-screen.closing #boot-terminal,
+  #boot-screen.closing .boot-progress-wrap,
+  #boot-screen.closing .boot-frame {
+    transform: none;
+    transition-duration: 0.15s;
+  }
+  .boot-line {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+@keyframes bootGridGlide {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 0 48px, 0 48px; }
+}
+@keyframes bootBeamSweep {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  12% { opacity: 0.95; }
+  85% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate3d(0, 100vh, 0); }
+}
+@keyframes bootSnapTL {
+  from { opacity: 0; transform: translate3d(-24px, -24px, 0); }
+  to { opacity: 0.9; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootSnapTR {
+  from { opacity: 0; transform: translate3d(24px, -24px, 0); }
+  to { opacity: 0.9; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootSnapBL {
+  from { opacity: 0; transform: translate3d(-24px, 24px, 0); }
+  to { opacity: 0.9; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootSnapBR {
+  from { opacity: 0; transform: translate3d(24px, 24px, 0); }
+  to { opacity: 0.9; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootTickPulse {
+  from { opacity: 0.28; transform: scaleX(0.65); }
+  to { opacity: 0.95; transform: scaleX(1.15); }
+}
+@keyframes bootOctDraw {
+  from { stroke-dashoffset: 560; opacity: 0.2; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes bootLatticeStep {
+  to { transform: rotate(360deg); }
+}
+@keyframes bootChevInN {
+  from { opacity: 0; transform: translate3d(0, -18px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootChevInS {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootChevInW {
+  from { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootChevInE {
+  from { opacity: 0; transform: translate3d(18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootDiamondLock {
+  from { opacity: 0; transform: scale(1.35) rotate(-45deg); }
+  to { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes bootPrismLock {
+  from { opacity: 0; transform: scale(0.4) rotate(45deg); }
+  to { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes bootPrismIdle {
+  0%, 100% { fill: rgba(0, 212, 255, 0.22); }
+  50% { fill: rgba(0, 212, 255, 0.44); }
+}
+@keyframes bootBarEq {
+  from { transform: scaleY(0.28); opacity: 0.42; }
+  to { transform: scaleY(1); opacity: 0.95; }
+}
+@keyframes bootWordmarkReveal {
+  from {
+    opacity: 0;
+    clip-path: inset(0 50% 0 50%);
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0% 0 0%);
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes bootRuleExpand {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+@keyframes bootTopDrop {
+  from { opacity: 0; transform: translate3d(0, -16px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes bootGlyphPulse {
+  0%, 100% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(1.16); opacity: 1; }
+}
+@keyframes bootSpineSweep {
+  from { transform: translate3d(-110%, 0, 0); }
+  to { transform: translate3d(260%, 0, 0); }
+}
+@keyframes bootOctFloat {
+  from { transform: scale(1); }
+  to { transform: scale(1.022); }
+}
+@keyframes bootChevHoldY {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -3px, 0); }
+}
+@keyframes bootChevHoldYRev {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 3px, 0); }
+}
+@keyframes bootChevHoldX {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-3px, 0, 0); }
+}
+@keyframes bootChevHoldXRev {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(3px, 0, 0); }
+}
+@keyframes topBarScan {
+  0% { opacity: 0; transform: scaleX(0.28) translate3d(-140%, 0, 0); }
+  20% { opacity: 0.6; }
+  65% { opacity: 0.6; }
+  100% { opacity: 0; transform: scaleX(0.28) translate3d(420%, 0, 0); }
+}
+@keyframes hudTopEnter {
+  from { opacity: 0; transform: translate3d(-12px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes hudTopItemIn {
+  from { opacity: 0; transform: translate3d(0, -10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes hudSideEnter {
+  from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes hudBodyEnter {
+  from { opacity: 0; transform: scale3d(0.985, 0.985, 1) translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: scale3d(1, 1, 1) translate3d(0, 0, 0); }
 }
 
 /* --- Cinematic Shutdown Sequence --- */

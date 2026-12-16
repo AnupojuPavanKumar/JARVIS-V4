@@ -404,3 +404,36 @@ test('P1-1: cancelling the system-command confirmation never opens the link', as
   assert.ok(h.audits.some(entry => entry.action === 'OPEN_EXTERNAL'
     && entry.verdict === 'CANCELLED'));
 });
+
+test('S1-04: mutating git branch/remote commands require native confirmation and cannot bypass allowlist', async t => {
+  const h = harness({ dialogResponse: 1 });
+  t.after(() => cleanup(h.userData));
+
+  for (const cmd of [
+    'git branch -D main',
+    'git branch feature/new',
+    'git remote add origin https://example.com/repo.git',
+    'git remote set-url origin https://example.com/repo.git',
+  ]) {
+    const result = await h.ipcMain.invoke('run-command', cmd);
+    assert.equal(result.ok, false, cmd);
+    assert.match(result.error, /cancelled by user/i);
+  }
+  assert.equal(h.dialog.calls.length, 4);
+});
+
+test('S1-04: system-command refuses shell apps and locked sessions', async t => {
+  const h = harness({ dialogResponse: 0 });
+  t.after(() => cleanup(h.userData));
+
+  for (const appKey of ['powershell', 'cmd', 'wt', 'terminal']) {
+    const result = await h.ipcMain.invoke('system-command', 'open-app', appKey);
+    assert.equal(result.ok, false, appKey);
+    assert.match(result.error, /not in allowlist/i);
+  }
+
+  h.sessionState.lock('test');
+  const lockedRes = await h.ipcMain.invoke('system-command', 'open-app', 'chrome');
+  assert.equal(lockedRes.ok, false);
+  assert.match(lockedRes.error, /Unlock JARVIS/);
+});

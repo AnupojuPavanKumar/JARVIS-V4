@@ -84,3 +84,43 @@ test('safeStorage vault delegates encryption through the injected safeStorage AP
     fs.rmSync(baseDir, { recursive: true, force: true });
   }
 });
+
+test('S1-06: corrupt secrets vault fails closed and quarantines without wiping', async () => {
+  const baseDir = tempDir();
+  try {
+    const filePath = path.join(baseDir, 'secrets.json');
+    fs.writeFileSync(filePath, '{"version":1,"entries":', 'utf8');
+
+    const vault = new SecretVault({ filePath, encrypt: fakeEncrypt, decrypt: fakeDecrypt, now: () => 123456 });
+    await assert.rejects(
+      () => vault.init(),
+      err => err && err.name === 'CorruptStoreError' && fs.existsSync(err.quarantinePath),
+    );
+    assert.equal(fs.readFileSync(filePath, 'utf8'), '{"version":1,"entries":');
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('S1-06: concurrent vault writes serialize cleanly', async () => {
+  const baseDir = tempDir();
+  try {
+    const filePath = path.join(baseDir, 'secrets.json');
+    const vault = new SecretVault({ filePath, encrypt: fakeEncrypt, decrypt: fakeDecrypt });
+    await vault.init();
+
+    await Promise.all([
+      vault.set('calendar', 'cal-secret'),
+      vault.set('email', 'email-secret'),
+      vault.set('notes', 'notes-secret'),
+    ]);
+
+    const reloaded = new SecretVault({ filePath, encrypt: fakeEncrypt, decrypt: fakeDecrypt });
+    await reloaded.init();
+    assert.equal(await reloaded.get('calendar'), 'cal-secret');
+    assert.equal(await reloaded.get('email'), 'email-secret');
+    assert.equal(await reloaded.get('notes'), 'notes-secret');
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});

@@ -3,6 +3,42 @@ const INTERNAL_ALLOWLIST = new Set([
   'nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,name --format=csv,noheader,nounits'
 ]);
 
+const GIT_DIR_OR_WORKTREE_RE = /(?:^|\s)--(?:git-dir|work-tree)(?:=|\b)/i;
+const GIT_DANGEROUS_FLAGS_RE = /(?:^|\s)(-c|--output|--exec-path|--upload-pack|--receive-pack|--ext-diff|--textconv|--open-files-in-pager)\b/;
+const GIT_BRANCH_READONLY_FLAGS = new Set([
+  '-a', '--all', '-r', '--remotes', '-v', '-vv', '--verbose',
+  '--list', '--show-current', '--no-color', '--color=never',
+]);
+
+function isReadOnlyGitCommand(cmdStr) {
+  if (typeof cmdStr !== 'string') return false;
+  const normalized = cmdStr.trim().normalize('NFKC');
+  if (!/^git\s+(status|log|branch|diff|show|rev-parse|remote)(\s|$)/i.test(normalized)) {
+    return false;
+  }
+  if (!/^[A-Za-z0-9._\/=:@~^ %-]+$/.test(normalized)) return false;
+  if (GIT_DANGEROUS_FLAGS_RE.test(normalized) || GIT_DIR_OR_WORKTREE_RE.test(normalized)) {
+    return false;
+  }
+
+  const tokens = normalized.split(/\s+/);
+  const sub = (tokens[1] || '').toLowerCase();
+  const rest = tokens.slice(2);
+
+  if (sub === 'branch') {
+    return rest.every(token => GIT_BRANCH_READONLY_FLAGS.has(token));
+  }
+  if (sub === 'remote') {
+    if (rest.length === 0) return true;
+    if (rest.length === 1 && (rest[0] === '-v' || rest[0] === '--verbose')) return true;
+    if (rest[0] === 'show') {
+      return rest.slice(1).every(token => token === '-n' || /^[A-Za-z0-9._-]+$/.test(token));
+    }
+    return false;
+  }
+  return true;
+}
+
 function classifyCommand(cmdStr) {
   if (typeof cmdStr !== 'string') return 'blocked';
   const c = cmdStr.trim();
@@ -95,19 +131,11 @@ function classifyCommand(cmdStr) {
 
   // --git-dir / --work-tree redirect git to an arbitrary directory. Block them
   // before the safe-git check so they cannot slip through as global options.
-  const gitDirOrWorkTree = /(?:^|\s)--(?:git-dir|work-tree)(?:=|\b)/i;
-  if (/^\s*git\b/i.test(cNormLower) && gitDirOrWorkTree.test(normalized)) return 'blocked';
+  if (/^\s*git\b/i.test(cNormLower) && GIT_DIR_OR_WORKTREE_RE.test(normalized)) return 'blocked';
 
-  if (/^git\s+(status|log|branch|diff|show|rev-parse|remote)(\s|$)/i.test(normalized)) {
-    if (/^[A-Za-z0-9._\/=:@~^ %-]+$/.test(normalized)) {
-      if (!/(?:^|\s)(-c|--output|--exec-path|--upload-pack|--receive-pack|--ext-diff|--textconv|--open-files-in-pager)\b/.test(normalized) &&
-          !gitDirOrWorkTree.test(normalized)) {
-        return 'safe';
-      }
-    }
-  }
+  if (isReadOnlyGitCommand(normalized)) return 'safe';
 
   return 'confirm';
 }
 
-module.exports = { classifyCommand, INTERNAL_ALLOWLIST };
+module.exports = { classifyCommand, INTERNAL_ALLOWLIST, isReadOnlyGitCommand };

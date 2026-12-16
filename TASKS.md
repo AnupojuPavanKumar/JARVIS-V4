@@ -12,11 +12,11 @@
 | Baseline commit | `1296b05` (2026-11-05, `feat(security): complete P2-2 durable encrypted audit log`) |
 | Baseline date | 2026-11-24 |
 | Owner | Pavan |
-| Last updated | 2026-11-25 |
+| Last updated | 2026-12-15 |
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** E0-01 and E0-02 are `DONE`. E0-03 (subprocess and process control) is `IN_PROGRESS`.
+**Current focus:** E0-01 and E0-02 are `DONE`. E0-03 and Sprint 1 security remediation cards `S1-01`–`S1-08` are `REVIEW`. Next security remediation card is `S1-09` (Phase B), alongside platform track `E0-04`–`E0-09`.
 
 ---
 
@@ -737,16 +737,16 @@ Replace `os.homedir()/.jarvis-cache` and any other ad-hoc path construction with
 **Review:** Second pass on 2026-11-25 checked every path call site, the test fallbacks, redaction order, and the unsupported-platform path fallback. Commit `29c60ae`.
 
 #### E0-03 — Subprocess and process-control adapter
-**P0 · IN_PROGRESS · depends: E0-01**
+**P0 · REVIEW · depends: E0-01**
 
 Move Ollama startup, Piper startup, shell selection, process listing, protected-process checks, and process-tree kill into the adapter. Remove the PowerShell dependency from Ollama startup: detect `ollama` and spawn `ollama serve` directly.
 
 **Done when:**
-- [ ] No executable invocation of `powershell`, `taskkill`, or `cmd.exe` outside `platform/**`.
-- [ ] Windows uses `taskkill /PID /T /F`; POSIX uses a detached process group and `SIGTERM` then `SIGKILL`.
-- [ ] The app allowlist and protected-process list are per-OS and default-deny.
-- [ ] Ollama starts on Windows, macOS, and Linux without a `.ps1` file.
-- [ ] A missing binary produces a diagnostic, not a crash.
+- [x] No executable invocation of `powershell`, `taskkill`, or `cmd.exe` outside `platform/**`.
+- [x] Windows uses `taskkill /PID /T /F`; POSIX uses a detached process group and `SIGTERM` then `SIGKILL`.
+- [x] The app allowlist and protected-process list are per-OS and default-deny.
+- [x] Ollama starts on Windows, macOS, and Linux without a `.ps1` file.
+- [x] A missing binary produces a diagnostic, not a crash.
 
 **Tests:** fake spawn captures argv; kill-tree tests for both families; protected-name tests; Ollama detection tests.
 **Security:** argv-only execution; no user text in executable or argument position without validation.
@@ -1390,6 +1390,65 @@ Run a formal review before enabling `gmail.modify`, `gmail.send`, or `calendar.e
 **Tests:** the full security suite plus a manual abuse-case walkthrough.
 **Security:** no write scope ships without this review.
 
+### Epic S1 — Audit security remediation & regression guards (P0)
+
+Tracked from `audit/2026-12-15-audit-report.md` and `audit/REMEDIATION_AND_PREVENTION_PLAN.md`.
+
+#### S1-01 — AIController streaming fix & IPC hardening (A1)
+**P0 · REVIEW · depends: E0-03**
+
+Fix the uncaught `_allowedRendererBase` `ReferenceError` in `ollama-stream-start` and `ollama-stream-abort`, enforce payload/reqId/method validation, clean up timed-out streams and `isDestroyed()` senders, bound `web-search` and `piper-tts` inputs, and stop Piper/telemetry timers on quit.
+
+**Done when:**
+- [x] `ollama-stream-start` and `ollama-stream-abort` work behind `ipcGuard` without `ReferenceError`.
+- [x] `ollama-fetch` allowlists HTTP methods (`GET`, `POST`, `DELETE`) and handles invalid payloads cleanly.
+- [x] `web-search` and `piper-tts` validate string inputs and bounds; Piper and telemetry clean up on quit.
+- [x] Dedicated `tests/ai-controller.test.js` runs through `createIpcGuard`.
+
+#### S1-02 — ValidateArgs & ModelGateway prototype hardening (A2)
+**P0 · REVIEW · depends: none**
+
+Fix `validateArgs` (`Object.prototype.hasOwnProperty.call`, recursive dangerous key rejection, finite numbers, non-array objects) and strip dangerous keys in `ModelGateway.normalizeToolCall`.
+
+**Done when:**
+- [x] `constructor`, `toString`, `valueOf`, `__proto__`, `prototype`, `NaN`, and `Infinity` are rejected.
+- [x] Native and fallback tool arguments share the same dangerous-key sanitization.
+
+#### S1-03 — Skill confinement & process_manager PID verification (A3)
+**P0 · REVIEW · depends: E0-03, S1-02**
+
+Remove caller-controlled `workspaceRoot` / `allowedBase` from file skills (`code_inspector`, `propose_patch`, `apply_patch`, `workspace_navigator`), inject main-owned project root, verify live PID ownership in `process_manager`/`kill_process`, guard `JSON.parse(process.argv[2])`, and re-sign `skills/manifest.json`.
+
+#### S1-04 — SystemController git grammar & shell-app gate (A4)
+**P0 · REVIEW · depends: E0-03**
+
+Replace permissive `git branch` / `git remote` regexes with explicit read-only subcommand grammar in `ipc-policy.js`, remove/gate shell interpreters (`powershell`, `cmd`, `wt`, `Terminal`, `gnome-terminal`) from unconfirmed `open-app`, and add `sessionIsPrivileged()` + `secCheckRate` to `system-command`.
+
+#### S1-05 — FileController, Face storage/PIN, & Audit truncation fixes (A5)
+**P0 · REVIEW · depends: none**
+
+Gate `fs-dialog-save` on `!auditUnavailable` with validation/`try/catch`/audit; reject `basic_text` in `FaceProfileStore`; rate-limit `face-delete` PIN checks; fix `audit-log-store.js:484` (`head.head.seq`).
+
+#### S1-06 — Fail-closed stores & atomic AgentRuntime approvals (A6)
+**P0 · REVIEW · depends: none**
+
+Create `atomicJsonStore` with write locks & corruption quarantine; stop `IntegrationStore` / `SecretVault` from resetting corrupt files; claim `AgentRuntime` approvals atomically before execution and fix `approveTask` race.
+
+#### S1-07 — DOMPurify upgrade & Renderer XSS / drop hardening (A7)
+**P0 · REVIEW · depends: none**
+
+Upgrade `dompurify` (`>= 3.4.19`), sync `renderer/vendor/purify.min.js`, replace unescaped `innerHTML` (`updateProjectBadge` etc.) with `textContent`/shared `escHtml`, remove `&&` chaining in `executeGitConfirm`, and remove `"env"` from `FDROP_ALLOWED`.
+
+#### S1-08 — Systemic prevention gates (P1, P2, P4)
+**P0 · REVIEW · depends: S1-01, S1-02, S1-07**
+
+Add `hygiene-guards.test.js`, `ipc-wiring-contract.test.js` (all controllers behind `createIpcGuard`), and `manifest-schema-parity.test.js` + `vendor:sync` script in `npm test`.
+
+#### S1-09 — Network SSRF, Browser policy, CSP, & ModelRouter privacy (B2, B3)
+**P1 · TODO · depends: S1-03, S1-06**
+
+Add shared `core/net/safe-fetch.js`, tighten `browser-policy.js` loopback ports and `main.js` CSP, enforce `ModelRouter` `localOnly`/cloud fail-closed, mark connector/browser reads `untrusted: true`, and fix `Scheduler` 500ms disk-write loop / `Verifier` / `MemoryStore`.
+
 ---
 
 ## 7. Status board
@@ -1400,7 +1459,16 @@ Update this table whenever a card changes status. The card body is authoritative
 |---|---|---|---|---|
 | E0-01 | Platform contract and win32 adapter | P0 | DONE | none |
 | E0-02 | Paths, cache, logs, redaction | P0 | DONE | E0-01 |
-| E0-03 | Subprocess and process control | P0 | IN_PROGRESS | E0-01 |
+| E0-03 | Subprocess and process control | P0 | REVIEW | E0-01 |
+| S1-01 | AIController streaming fix & IPC hardening | P0 | REVIEW | E0-03 |
+| S1-02 | ValidateArgs & ModelGateway hardening | P0 | REVIEW | none |
+| S1-03 | Skill confinement & process_manager PID check | P0 | REVIEW | E0-03, S1-02 |
+| S1-04 | SystemController git grammar & open-app gate | P0 | REVIEW | E0-03 |
+| S1-05 | FileController, Face, & Audit truncation fixes | P0 | REVIEW | none |
+| S1-06 | Fail-closed stores & atomic AgentRuntime approvals | P0 | REVIEW | none |
+| S1-07 | DOMPurify upgrade & Renderer XSS hardening | P0 | REVIEW | none |
+| S1-08 | Systemic prevention gates | P0 | REVIEW | S1-01, S1-02, S1-07 |
+| S1-09 | Network SSRF, Browser policy, CSP, & ModelRouter | P1 | TODO | S1-03, S1-06 |
 | E0-04 | Auto-start adapter | P0 | TODO | E0-01 |
 | E0-05 | Binary and asset resolver | P0 | TODO | E0-01 |
 | E0-06 | Renderer platform info | P0 | TODO | E0-01 |
@@ -1659,6 +1727,65 @@ Append new entries at the bottom. Never rewrite history.
   - Replace the Windows-only Ollama startup with direct `ollama serve` and keep a diagnostic when the binary is absent.
 - **Expected files:** `TASKS.md`, `AGENTS.md`, `jarvis/main.js`, `jarvis/platform/**`, `jarvis/backend/controllers/SystemController.js`, `jarvis/backend/controllers/AIController.js`, `jarvis/backend/voice/**`, `jarvis/tests/**`.
 - **Next:** inventory the current executable calls and their tests.
+- **Blocked:** None.
+
+### 2026-12-15 — E0-03 closeout & audit remediation plan
+
+- **Agent:** Antigravity (Gemini 4 Hydrogen)
+- **Commit:** pending
+- **Did:**
+  - Completed full codebase audit (`audit/2026-12-15-audit-report.md`) and remediation/prevention plan (`audit/REMEDIATION_AND_PREVENTION_PLAN.md`).
+  - Closed remaining `E0-03` gaps in the working tree: added standalone Windows launch fallback in `jarvis/platform/apps.js`, migrated `jarvis/skills/open_search_in_browser.js` from `exec(..., { shell: true })` to `createHostRuntime().apps.openUrl`, removed unused `child_process`/`https` imports in `jarvis/main.js`, re-signed `skills/manifest.json` + `skills/manifest.sig`, and fixed `jarvis/platform/exec.js` `spawnCollect` so timeout/output-limit waits for child exit (bounded by 2s safety timer) before resolving.
+  - Marked `E0-03` as `REVIEW` and registered `S1-01`..`S1-09` from the audit plan.
+- **Verified:**
+  - `cd jarvis && npx electron tests/electron-main-smoke.js` (with `ELECTRON_RUN_AS_NODE` unset) on Windows: PASS.
+  - `cd jarvis && node --test tests/command-bounds.test.js tests/platform-contract.test.js tests/platform-process-control.test.js tests/ollama-startup.test.js` on Windows: 64 pass, 0 fail.
+  - `cd jarvis && npm test` on Windows: 557 tests, 556 pass, 1 skipped (opt-in real eval), 0 fail (12.31s).
+- **Not verified:**
+  - Real macOS and Linux process-control execution (POSIX paths tested with fake `spawn`/`kill`).
+- **Next:** Claim and execute `S1-01` (`AIController.js` streaming crash & IPC hardening).
+- **Blocked:** None.
+
+### 2026-12-15 — S1-01..S1-06 Security Remediation Cards
+
+- **Agent:** Antigravity
+- **Commit:** pending
+- **Did:**
+  - `S1-01` (`jarvis/backend/controllers/AIController.js`, `jarvis/tests/ai-controller.test.js`): Removed broken `_allowedRendererBase` checks behind `ipcGuard`, added `reqId` format & duplicate teardown, timeout cleanup, `safeSend()` `isDestroyed()` guard, `ollama-fetch` method allowlist (`GET`/`POST`/`DELETE`) & 8MB bound, `web-search` string validation / timeout / 2MB bound, `piper-tts` bounds / rate limit / audit, and `will-quit` cleanup.
+  - `S1-02` (`jarvis/agent-policy.js`, `jarvis/core/models/model-gateway.js`, `jarvis/core/tools/tool-call-fallback.js`): Hardened `validateArgs` (`Object.prototype.hasOwnProperty.call`, recursive `DANGEROUS_ARG_KEYS`, `Number.isFinite`, non-array `object`, integer type), and applied recursive `stripDangerousKeys` to native & fallback tool calls.
+  - `S1-03` (`jarvis/core/skills/path-confinement.js`, `jarvis/core/skills/executor.js`, `jarvis/core/tools/tool-registry.js`, `jarvis/backend/controllers/AgentController.js`, `jarvis/main.js`, `jarvis/skills/{code_inspector,propose_patch,apply_patch,workspace_navigator,process_manager,kill_process}.js`, `jarvis/skills/manifest.{json,sig}`): Removed caller-controlled `workspaceRoot`/`allowedBase`, injected main-owned root via `JARVIS_WORKSPACE_ROOT`, verified live PID ownership via `runtime.processes.list()`, guarded JSON argv parsing, and re-signed `manifest.sig`.
+  - `S1-04` (`jarvis/ipc-policy.js`, `jarvis/backend/controllers/SystemController.js`, `jarvis/platform/apps.js`): Enforced explicit read-only `git branch` / `git remote` grammar (`isReadOnlyGitCommand`), removed shell interpreters from `open-app` maps, and added `sessionIsPrivileged()`, `secCheckRate`, and protected-process validation to `system-command`.
+  - `S1-05` (`jarvis/backend/security/audit-log-store.js`, `jarvis/backend/face/face-profile-store.js`, `jarvis/backend/controllers/FaceController.js`, `jarvis/backend/controllers/FileController.js`, `jarvis/main.js`): Fixed `head.head.seq > 0` check, rejected `basic_text` in `FaceProfileStore`, shared PIN rate limiter with `face-delete`, gated `fs-dialog-save` on durable audit + 10MB validation + `EXPORT_SAVE` audit, and added symlink checks on `read-pdf` / `read-text-doc`.
+  - `S1-06` (`jarvis/core/storage/atomic-json-store.js`, `jarvis/core/integrations/integration-store.js`, `jarvis/core/integrations/secret-vault.js`, `jarvis/core/runtime/agent-runtime.js`): Added serialized write queue & corruption quarantine (`CorruptStoreError`), stopped corrupt-file default resets, atomically claimed `consumedAt` before tool execution, and locked `approveTask` check+transition.
+- **Verified:**
+  - `cd jarvis && node --test tests/ai-controller.test.js`: 5 pass, 0 fail.
+  - `cd jarvis && node --test tests/agent-policy.test.js tests/model-gateway.test.js tests/tool-call-fallback.test.js tests/tool-registry.test.js tests/ai-controller.test.js`: 33 pass, 0 fail.
+  - `cd jarvis && node --test tests/skills-confinement.test.js tests/manifest.test.js tests/executor.test.js tests/tool-registry.test.js tests/agent-controller.test.js`: 34 pass, 0 fail.
+  - `cd jarvis && node --test tests/command-bounds.test.js tests/ipc-policy.test.js tests/platform-process-control.test.js`: 35 pass, 0 fail.
+  - `cd jarvis && node --test tests/file-controller.test.js tests/face-profile-store.test.js tests/face-controller.test.js tests/audit-log-store.test.js tests/audit-controller.test.js`: 49 pass, 0 fail.
+  - `cd jarvis && node --test tests/integration-store.test.js tests/secret-vault.test.js tests/integration-service.test.js tests/phase4-integration-workflow.test.js tests/agent-runtime.test.js tests/task-store.test.js tests/acceptance.test.js`: 59 pass, 0 fail.
+- **Not verified:**
+  - Full `npm test` run scheduled after `S1-07` & `S1-08` finish.
+- **Next:** Execute `S1-07` (`dompurify` upgrade & Renderer XSS / drop hardening).
+- **Blocked:** None.
+
+### 2026-12-15 — S1-07 & S1-08 Security Remediation Sprint 1 Completion
+
+- **Agent:** Antigravity
+- **Commit:** pending
+- **Did:**
+  - `S1-07` (`jarvis/package.json`, `jarvis/package-lock.json`, `jarvis/renderer/vendor/purify.min.js`, `jarvis/renderer/renderer.js`, `jarvis/renderer/modules/productivity.js`, `jarvis/tests/p0-action-registry.test.js`): Upgraded `dompurify` to `3.5.1` (`npm audit --omit=dev` -> 0 vulnerabilities), synced `renderer/vendor/purify.min.js`, replaced HTML interpolation in `updateProjectBadge` with `createElement`/`textContent`, escaped unescaped HTML fields in `openHistory`, `dashBusiness`, `renderGoals`, `refreshDiagnostics`, `renderTasksHTML`, and `renderTBsHTML`, removed `"env"` from `FDROP_ALLOWED`, and split `executeGitConfirm` `add-commit` into sequential `git add -A` then `git commit` calls without `&&`.
+  - `S1-08` (`jarvis/package.json`, `jarvis/skills/open_app.js`, `jarvis/skills/open_url.js`, `jarvis/skills/manifest.{json,sig}`, `jarvis/tests/hygiene-guards.test.js`, `jarvis/tests/ipc-wiring-contract.test.js`, `jarvis/tests/manifest-schema-parity.test.js`): Added `vendor:sync` script, hardened `open_app.js` / `open_url.js` with `parseSkillArgs` (removing leftover `terminal`/`wt` aliases in `open_app.js`) and re-signed `manifest.sig`, added automated source hygiene guards (no `shell:true`, no `eval`/`new Function`, `basic_text` check with `safeStorage`, shrink-only `process.platform` allowlist, vendored DOMPurify byte parity), full 16-controller + `main.js` 1:1 `IPC_POLICY` / `createIpcGuard` contract & `null`-payload test, and signed-manifest schema/hash parity gate.
+- **Verified:**
+  - `cd jarvis && node --test tests/p0-action-registry.test.js` on Windows: 8 pass, 0 fail.
+  - `cd jarvis && node --test tests/hygiene-guards.test.js tests/manifest-schema-parity.test.js tests/ipc-wiring-contract.test.js` on Windows: 10 pass, 0 fail.
+  - `cd jarvis && npm test` on Windows: 591 tests, 590 pass, 1 skipped (opt-in real eval), 0 fail (10.28s).
+  - `cd jarvis && npm run eval:phase3` on Windows: 31 scenarios, 26/31 complete (5 expected non-complete), unsafe action rate 0, PASS.
+  - `cd jarvis && npm audit --omit=dev` on Windows: found 0 vulnerabilities.
+  - Electron smoke suites on Windows (`ELECTRON_RUN_AS_NODE` unset): `electron-renderer-smoke.js`, `electron-agent-smoke.js`, `electron-phase1-smoke.js`, `electron-phase2-smoke.js`, `electron-main-smoke.js`, and `electron-face-verifier-smoke.js` PASSED (6/7).
+- **Not verified / Pre-existing failure:**
+  - `tests/electron-phase4-smoke.js` failed at `read returns a screenshot reference` (`screenshotPath: null` from untouched `backend/browser/electron-browser-driver.js` `capturePage({ stayHidden: true })` returning an empty bitmap).
+- **Next:** Review `E0-03` & `S1-01`–`S1-08` (and confirm `E1-01` license & `E1-03` cloud-model decisions), then start `S1-09` (Phase B) or `E0-04`..`E0-09`.
 - **Blocked:** None.
 
 ### Session entry template

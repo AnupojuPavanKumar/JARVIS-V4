@@ -1053,6 +1053,19 @@ class AgentRuntime {
 
     for (const approval of approved) {
       if (signal.aborted) return this.store.getTask(taskId);
+
+      // Atomically claim/consume the approval before invoking the tool so an
+      // abort or crash mid-side-effect cannot re-run the same approved action.
+      let claimed = false;
+      task = await this.store.updateTask(taskId, draft => {
+        const current = draft.approvals.find(entry => entry.id === approval.id);
+        if (current && current.status === 'approved' && !current.consumedAt) {
+          current.consumedAt = this.now();
+          claimed = true;
+        }
+      });
+      if (!claimed) continue;
+
       const toolCall = approval.toolCall;
       const executed = await this._executeToolStep({
         taskId,
@@ -1065,10 +1078,6 @@ class AgentRuntime {
       if (!executed) return this.store.getTask(taskId);
 
       task = await this._advancePlan(taskId, toolCall.tool, executed.ok);
-      task = await this.store.updateTask(taskId, draft => {
-        const current = draft.approvals.find(entry => entry.id === approval.id);
-        if (current) current.consumedAt = this.now();
-      });
     }
 
     return task;
@@ -1322,34 +1331,31 @@ class AgentRuntime {
     assertTaskId(taskId);
     if (typeof approved !== 'boolean') throw new Error('approved must be a boolean');
 
-    const task = await this.store.getTask(taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
-    if (task.status !== TASK_STATUS.WAITING_APPROVAL) {
-      throw new Error(`Task is not waiting for approval: ${task.status}`);
-    }
-
-    const pending = [...task.approvals].reverse().find(entry => entry.status === 'pending');
-    if (!pending) throw new Error('No pending approval found');
-
-    await this.store.updateTask(taskId, draft => {
-      const entry = draft.approvals.find(approval => approval.id === pending.id);
-      if (!entry) throw new Error('Pending approval disappeared');
+    // Perform status verification, approval update, and state transition inside
+    // one TaskStore lock so concurrent approveTask calls cannot double-execute.
+    const updatedTask = await this.store.updateTask(taskId, draft => {
+      if (draft.status !== TASK_STATUS.WAITING_APPROVAL) {
+        throw new Error(`Task is not waiting for approval: ${draft.status}`);
+      }
+      const entry = [...draft.approvals].reverse().find(approval => approval.status === 'pending');
+      if (!entry) throw new Error('No pending approval found');
       entry.status = approved ? 'approved' : 'denied';
       entry.resolvedAt = this.now();
       entry.reason = reason || entry.reason;
+      draft.status = approved ? TASK_STATUS.RUNNING : TASK_STATUS.CANCELLED;
+    });
+
+    await this.store.appendEvent(taskId, 'task.transition', {
+      from: TASK_STATUS.WAITING_APPROVAL,
+      to: updatedTask.status,
+      reason: approved ? 'approval-granted' : (reason || 'approval-denied'),
     });
 
     if (!approved) {
-      return this.store.transition(taskId, TASK_STATUS.CANCELLED, {
-        reason: reason || 'approval-denied',
-      });
+      return updatedTask;
     }
 
-    const runningTask = await this.store.transition(taskId, TASK_STATUS.RUNNING, {
-      reason: 'approval-granted',
-    });
-
-    if (!wait) return runningTask;
+    if (!wait) return updatedTask;
 
     return this.runTask(taskId, context, { fromApproval: true, alreadyRunning: true });
   }

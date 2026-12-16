@@ -870,3 +870,54 @@ test('fails with verification-rejected when the verifier rejects twice', async (
     cleanup(harness);
   }
 });
+
+test('S1-06: claims approved approval before tool execution and prevents concurrent approveTask double-execution', async () => {
+  let toolExecCount = 0;
+  let seenConsumedAtDuringTool = null;
+  const harness = await makeHarness({
+    responses: [
+      { text: '', toolCalls: [{ id: 'call_1', name: 'echo', arguments: { text: 'danger' } }] },
+      { text: 'Completed after approval.' },
+    ],
+    policyDecision: ({ toolCall }) => (
+      toolCall.tool === 'echo'
+        ? { decision: 'require_approval', reason: 'Confirm write' }
+        : { decision: 'allow' }
+    ),
+    execute: async () => {
+      toolExecCount += 1;
+      const snap = await harness.store.getTask(harness.task.id);
+      seenConsumedAtDuringTool = snap.approvals[0].consumedAt;
+      return { ok: true, result: 'done' };
+    },
+  });
+  try {
+    const paused = await harness.runtime.runTask(harness.task.id);
+    assert.equal(paused.status, TASK_STATUS.WAITING_APPROVAL);
+
+    const results = await Promise.allSettled([
+      harness.runtime.approveTask(harness.task.id, { approved: true, wait: false }),
+      harness.runtime.approveTask(harness.task.id, { approved: true, wait: false }),
+    ]);
+    const fulfilled = results.filter(r => r.status === 'fulfilled');
+    const rejected = results.filter(r => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.match(rejected[0].reason.message, /not waiting for approval/);
+
+    const final = await harness.runtime.runTask(harness.task.id, {}, { fromApproval: true, alreadyRunning: true });
+    assert.equal(final.status, TASK_STATUS.COMPLETED);
+    assert.equal(toolExecCount, 1);
+    assert.equal(typeof seenConsumedAtDuringTool, 'number');
+
+    const secondResume = await harness.runtime._executeApprovedApprovals(
+      harness.task.id,
+      {},
+      new AbortController().signal,
+    );
+    assert.equal(secondResume.approvals[0].consumedAt, seenConsumedAtDuringTool);
+    assert.equal(toolExecCount, 1);
+  } finally {
+    cleanup(harness);
+  }
+});

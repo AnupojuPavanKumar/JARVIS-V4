@@ -1,7 +1,13 @@
 // open_url.js — JARVIS skill: open a URL in the default browser
 // args: { url: string }
-const args = JSON.parse(process.argv[2] || '{}');
-let urlStr = (args.url || '').trim();
+'use strict';
+
+const { parseSkillArgs } = require('../core/skills/path-confinement');
+
+const parsedArgs = parseSkillArgs(process.argv);
+if (!parsedArgs.ok) { console.log(JSON.stringify({ ok: false, error: parsedArgs.error })); process.exit(0); }
+const args = parsedArgs.args;
+let urlStr = (typeof args.url === 'string' ? args.url : '').trim();
 if (!urlStr) { console.log(JSON.stringify({ ok: false, error: 'No URL provided.' })); process.exit(0); }
 const hasScheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(urlStr);
 if (!hasScheme) {
@@ -19,20 +25,21 @@ try {
   console.log(JSON.stringify({ ok: false, error: 'Invalid URL.' })); process.exit(0);
 }
 
-if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-  console.log(JSON.stringify({ ok: false, error: 'Unsupported URL scheme.' })); process.exit(0);
+if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+  || parsed.username || parsed.password) {
+  console.log(JSON.stringify({ ok: false, error: 'Unsupported or unsafe URL.' }));
+  process.exit(0);
 }
 
-if (parsed.username || parsed.password) {
-  console.log(JSON.stringify({ ok: false, error: 'Credentials in URL are not allowed.' })); process.exit(0);
-}
+const { createHostRuntime } = require('../platform/host');
+const runtime = createHostRuntime();
 
-const { spawn } = require('child_process');
-const child = spawn('rundll32', ['url.dll,FileProtocolHandler', parsed.href], {
-  shell: false,
-  windowsHide: true,
-  detached: true,
-  stdio: 'ignore'
+runtime.apps.openUrl(parsed.href).then(result => {
+  if (result.ok) {
+    console.log(JSON.stringify({ ok: true, result: `Opened ${parsed.href} in browser.` }));
+  } else {
+    console.log(JSON.stringify({ ok: false, error: result.error }));
+  }
+}).catch(error => {
+  console.log(JSON.stringify({ ok: false, error: error.message }));
 });
-child.unref();
-console.log(JSON.stringify({ ok: true, result: `Opened ${parsed.href} in browser.` }));

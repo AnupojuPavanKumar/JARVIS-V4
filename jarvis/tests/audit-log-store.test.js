@@ -386,3 +386,24 @@ test('audit redaction uses platform-neutral labels for macOS and Linux paths', (
   assert.match(linuxEntry.detail, /%HOME%\/work\/report\.md/);
   assert.equal(linuxEntry.detail.includes('pavan'), false);
 });
+
+test('S1-05: audit store detects missing/wiped log files on startup when head checkpoint has seq > 0', async t => {
+  const root = tempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const store = makeStore(root);
+  await store.init();
+  store.append({ action: 'TEST', detail: 'entry', verdict: 'OK' });
+  await store.flush();
+  store.dispose();
+
+  for (const name of listAuditFiles(root)) {
+    fs.rmSync(path.join(auditDir(root), name), { force: true });
+  }
+
+  const restarted = makeStore(root);
+  const status = await restarted.init();
+  assert.equal(status.integrity, 'truncated');
+  assert.match(status.warning, /truncated/i);
+  restarted.dispose();
+});

@@ -1,10 +1,11 @@
 const os = require('os');
 const fs = require('fs');
 const http = require('http');
-const { spawn } = require('child_process');
 const { shell, dialog } = require('electron');
 const path = require('path');
 const { validateExternalUrl } = require('../security/external-url');
+const { MAX_COMMAND_OUTPUT_BYTES } = require('../../platform/exec');
+const { createHostRuntime } = require('../../platform/host');
 
 function formatUptime(secs) {
   const h = Math.floor(secs / 3600);
@@ -16,7 +17,6 @@ function formatUptime(secs) {
 const DEFAULT_COMMAND_TIMEOUT_MS = 30000;
 const MAX_COMMAND_TIMEOUT_MS = 120000;
 const MAX_COMMAND_LENGTH = 4096;
-const MAX_COMMAND_OUTPUT_BYTES = 512 * 1024;
 
 function parseCommand(command) {
   const args = [];
@@ -83,39 +83,6 @@ function normalizeCommand(value) {
   return { ok: true, command };
 }
 
-function killProcessTree(child) {
-  if (!child || child.killed) return;
-  const pid = child.pid;
-  if (!pid) {
-    try { child.kill(); } catch (_) {}
-    return;
-  }
-
-  if (process.platform === 'win32') {
-    try {
-      const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
-        shell: false,
-        windowsHide: true,
-        stdio: 'ignore',
-      });
-      killer.on('error', () => {
-        try { child.kill(); } catch (_) {}
-      });
-      if (typeof killer.unref === 'function') killer.unref();
-    } catch (_) {
-      try { child.kill(); } catch (_) {}
-    }
-    return;
-  }
-
-  // On POSIX the child is spawned detached, so a negative PID targets its
-  // process group. Falling back to the direct child keeps cleanup best-effort.
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch (_) {
-    try { child.kill('SIGKILL'); } catch (_) {}
-  }
-}
 
 function checkOllamaRunning() {
   return new Promise((resolve) => {
@@ -139,10 +106,17 @@ module.exports = function registerSystemController({
   nativeDialog = dialog,
   externalShell = shell,
   projectRegistry = null,
+  platform = null,
 }) {
   const userDataPath = paths && typeof paths.userData === 'string' && paths.userData
     ? paths.userData
     : app.getPath('userData');
+  const runtime = platform
+    && platform.processes && typeof platform.processes.killTree === 'function'
+    && platform.shell && typeof platform.shell.run === 'function'
+    && platform.apps && typeof platform.apps.open === 'function'
+    ? platform
+    : createHostRuntime();
   const sessionIsPrivileged = () => !!sessionState && sessionState.canUsePrivileges === true;
   const terminalGranted = () => sessionIsPrivileged()
     && !!capabilityStore
@@ -308,99 +282,12 @@ module.exports = function registerSystemController({
     }
   }
 
-  function executeCommand({ executable, args, cwd, timeoutMs }) {
-    return new Promise((resolve) => {
-      const stdoutChunks = [];
-      const stderrChunks = [];
-      let collectedBytes = 0;
-      let timedOut = false;
-      let outputLimitExceeded = false;
-      let settled = false;
-      let child = null;
-      let timeoutTimer = null;
-      let forceResolveTimer = null;
-
-      const buildResult = (code) => {
-        const ok = !timedOut && !outputLimitExceeded && code === 0;
-        let error = null;
-        if (timedOut) error = `Command timed out after ${timeoutMs} ms`;
-        else if (outputLimitExceeded) error = `Command output exceeded ${MAX_COMMAND_OUTPUT_BYTES} bytes and was terminated`;
-        else if (code !== 0) error = `Process exited with code ${code}`;
-        return {
-          ok,
-          stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-          stderr: Buffer.concat(stderrChunks).toString('utf8'),
-          exitCode: Number.isInteger(code) ? code : 1,
-          timedOut,
-          outputLimitExceeded,
-          error,
-        };
-      };
-
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        if (timeoutTimer) clearTimeout(timeoutTimer);
-        if (forceResolveTimer) clearTimeout(forceResolveTimer);
-        resolve(result);
-      };
-
-      const terminate = () => {
-        killProcessTree(child);
-        if (forceResolveTimer) return;
-        forceResolveTimer = setTimeout(() => finish(buildResult(1)), 3000);
-        if (typeof forceResolveTimer.unref === 'function') forceResolveTimer.unref();
-      };
-
-      const appendOutput = (chunks, chunk) => {
-        if (settled || outputLimitExceeded) return;
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-        const remaining = MAX_COMMAND_OUTPUT_BYTES - collectedBytes;
-        if (remaining <= 0) {
-          outputLimitExceeded = true;
-          terminate();
-          return;
-        }
-        if (buffer.length > remaining) {
-          chunks.push(buffer.subarray(0, remaining));
-          collectedBytes = MAX_COMMAND_OUTPUT_BYTES;
-          outputLimitExceeded = true;
-          terminate();
-          return;
-        }
-        chunks.push(buffer);
-        collectedBytes += buffer.length;
-      };
-
-      try {
-        child = spawn(executable, args, {
-          cwd,
-          shell: false,
-          windowsHide: true,
-          detached: process.platform !== 'win32',
-        });
-      } catch (error) {
-        finish(commandFailure(error.message));
-        return;
-      }
-
-      child.stdout.on('data', data => appendOutput(stdoutChunks, data));
-      child.stderr.on('data', data => appendOutput(stderrChunks, data));
-
-      child.on('error', error => {
-        finish({ ...buildResult(1), ok: false, error: error.message });
-      });
-
-      child.on('close', code => {
-        finish(buildResult(Number.isInteger(code) ? code : 1));
-      });
-
-      timeoutTimer = setTimeout(() => {
-        timedOut = true;
-        terminate();
-      }, timeoutMs);
-      if (typeof timeoutTimer.unref === 'function') timeoutTimer.unref();
-    });
+  async function executeCommand({ executable, args, cwd, timeoutMs }) {
+    try {
+      return await runtime.shell.run(executable, args, { cwd, timeoutMs });
+    } catch (error) {
+      return commandFailure(error && error.message ? error.message : 'Command failed');
+    }
   }
 
   ipcMain.handle('run-command', async (_, command, options, legacyTimeout) => {
@@ -459,18 +346,8 @@ module.exports = function registerSystemController({
     const cwd = cwdResult.cwd;
     const auditTarget = `${parsed.executable} @ ${cwd}`.slice(0, 300);
 
-    // Assuming ipc-policy is at root of jarvis/
-    const { classifyCommand, INTERNAL_ALLOWLIST } = require('../../ipc-policy');
-
-    let isAllowedGit = false;
-    if (/^git\s+(status|log|branch|diff|show|rev-parse|remote)(\s|$)/i.test(cmdStr)) {
-      if (/^[A-Za-z0-9._\/=:@~^ -]+$/.test(cmdStr)) {
-        if (!/(?:^|\s)(-c|--output|--exec-path|--upload-pack|--receive-pack|--ext-diff|--textconv|--open-files-in-pager)\b/.test(cmdStr) &&
-            !/(?:^|\s)--(?:git-dir|work-tree)(?:=|\b)/i.test(cmdStr)) {
-          isAllowedGit = true;
-        }
-      }
-    }
+    const { classifyCommand, INTERNAL_ALLOWLIST, isReadOnlyGitCommand } = require('../../ipc-policy');
+    const isAllowedGit = isReadOnlyGitCommand(cmdStr);
 
     if (!INTERNAL_ALLOWLIST.has(cmdStr) && !isAllowedGit) {
       const verdict = classifyCommand(cmdStr);
@@ -537,11 +414,6 @@ module.exports = function registerSystemController({
     nodejsVer: process.versions.node,
   }));
 
-  const SYSTEM_CMD_APP_ALLOWLIST = new Set([
-    'chrome', 'msedge', 'firefox', 'spotify', 'notepad', 'calc', 'calculator',
-    'code', 'vscode', 'explorer', 'powershell', 'cmd', 'wt', 'terminal',
-  ]);
-
   // Origins the user has already approved in this process. The first link to a
   // domain requires a native confirmation; subsequent links to that same origin
   // remain inside the reviewed allowlist without another modal.
@@ -599,6 +471,14 @@ module.exports = function registerSystemController({
   });
 
   ipcMain.handle('system-command', async (_, action, target) => {
+    if (!sessionIsPrivileged()) {
+      secAudit('SYSTEM_CMD', String(action || ''), 'BLOCKED - session locked');
+      return { ok: false, error: 'Unlock JARVIS before running system commands' };
+    }
+    if (!secCheckRate('systemCommand', 30)) {
+      secAudit('SYSTEM_CMD', String(action || ''), 'BLOCKED - rate limit');
+      return { ok: false, error: 'Rate limit exceeded' };
+    }
     if (typeof action !== 'string' || typeof target !== 'string') {
       return { ok: false, error: 'Invalid request' };
     }
@@ -613,6 +493,12 @@ module.exports = function registerSystemController({
         secAudit('SYSTEM_CMD_KILL', t, 'BLOCKED - terminal capability not granted');
         return { ok: false, error: 'Process termination requires main-process terminal consent' };
       }
+      if (t.length > 64) return { ok: false, error: 'Name too long' };
+      if (!/^[A-Za-z0-9_.\- ]+$/.test(t)) return { ok: false, error: 'Invalid process name' };
+      if (runtime.processes.isProtected(t)) {
+        secAudit('SYSTEM_CMD_KILL', t, 'BLOCKED - protected process');
+        return { ok: false, error: `Refusing to terminate protected process: ${t}` };
+      }
       const approved = await confirmNativeAction({
         title: 'JARVIS — Confirm Process Termination',
         message: `Terminate ${t}?`,
@@ -624,27 +510,26 @@ module.exports = function registerSystemController({
         auditTarget: t,
       });
       if (!approved) return { ok: false, error: 'Process termination cancelled by user' };
+      try {
+        const result = await runtime.processes.killByName(t);
+        if (!result.ok) {
+          secAudit('SYSTEM_CMD_KILL', t, 'FAILED');
+          return { ok: false, action: 'kill', target: t, error: result.error };
+        }
+        secAudit('SYSTEM_CMD_KILL', t, 'KILLED');
+        return { ok: true, action: 'kill', target: t };
+      } catch (error) {
+        secAudit('SYSTEM_CMD_KILL', t, `ERROR - ${error.message}`);
+        return { ok: false, action: 'kill', target: t, error: error.message };
+      }
     }
 
     if (a === 'open-app' || a === 'start-app') {
       const key = t.toLowerCase().split(/\s+/)[0];
-      if (!SYSTEM_CMD_APP_ALLOWLIST.has(key)) {
-        return { ok: false, error: `App not in allowlist: ${key}` };
-      }
-      const candidates = {
-        chrome: 'chrome', msedge: 'msedge', firefox: 'firefox', spotify: 'spotify',
-        notepad: 'notepad', calc: 'calc', calculator: 'calc',
-        code: 'code', vscode: 'code', explorer: 'explorer',
-        powershell: 'powershell', cmd: 'cmd', wt: 'wt', terminal: 'wt',
-      };
-      const appName = candidates[key] || key;
-      try {
-        const errString = await shell.openPath(appName);
-        if (errString !== '') return { ok: false, error: errString };
-        return { ok: true, action: 'open-app', target: t };
-      } catch (e) {
-        return { ok: false, error: e.message };
-      }
+      const opened = await runtime.apps.open(key);
+      if (!opened.ok) return { ok: false, error: opened.error };
+      secAudit('SYSTEM_CMD_OPEN_APP', opened.key, 'ALLOWED');
+      return { ok: true, action: 'open-app', target: opened.key };
     }
 
     if (a === 'open-url' || a === 'search' || a === 'open') {
@@ -673,35 +558,6 @@ module.exports = function registerSystemController({
       if (!opened.ok) return { ok: false, error: opened.error };
       secAudit('SYSTEM_CMD_OPEN_URL', opened.url, 'ALLOWED');
       return { ok: true, action: 'open-url', target: opened.url };
-    }
-
-    if (a === 'close' || a === 'kill') {
-      if (t.length > 64) return { ok: false, error: 'Name too long' };
-      if (!/^[A-Za-z0-9_.\- ]+$/.test(t)) return { ok: false, error: 'Invalid process name' };
-      const PROTECTED = /^(csrss|winlogon|lsass|smss|wininit|services|svchost|system|registry|dwm|explorer|audiodg|winrt\.exe|ntoskrnl|spoolsv|taskhost|taskhostw|sihost|fontdrvhost)$/i;
-      if (PROTECTED.test(t.replace(/\.exe$/i, ''))) {
-        secAudit('SYSTEM_CMD_KILL', t, 'BLOCKED - protected process');
-        return { ok: false, error: `Refusing to terminate protected process: ${t}` };
-      }
-      return await new Promise(resolve => {
-        const child = spawn('taskkill', ['/IM', t.endsWith('.exe') ? t : t + '.exe', '/F'], {
-          shell: false,
-          windowsHide: true,
-        });
-        const timer = setTimeout(() => {
-          child.kill();
-          resolve({ ok: false, action: 'kill', target: t, error: 'Timed out' });
-        }, 5000);
-        child.on('close', code => {
-          clearTimeout(timer);
-          secAudit('SYSTEM_CMD_KILL', t, code === 0 ? 'KILLED' : `EXIT_${code}`);
-          resolve({ ok: code === 0 || code === 128, action: 'kill', target: t });
-        });
-        child.on('error', err => {
-          clearTimeout(timer);
-          resolve({ ok: false, action: 'kill', target: t, error: err.message });
-        });
-      });
     }
 
     return { ok: false, error: `Unknown action: ${action}` };

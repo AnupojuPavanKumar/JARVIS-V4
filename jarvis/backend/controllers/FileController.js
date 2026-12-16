@@ -14,6 +14,7 @@ const MAX_PROJECT_ENTRIES = 20000;
 const MAX_DOC_SIZE = 10 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_RENDERER_LOG_BYTES = 256 * 1024;
+const MAX_EXPORT_SAVE_BYTES = 10 * 1024 * 1024;
 
 const ALLOWED_DOC_EXTS = new Set(['.pdf', '.txt', '.md', '.json']);
 const ALLOWED_PROJECT_EXTS = new Set([
@@ -60,6 +61,7 @@ module.exports = function registerFileController({
   secAudit,
   projectRegistry,
   nativeDialog = dialog,
+  auditStatus = null,
 }) {
   if (!projectRegistry || typeof projectRegistry.resolve !== 'function') {
     throw new TypeError('projectRegistry is required');
@@ -105,21 +107,43 @@ module.exports = function registerFileController({
   });
 
   ipcMain.handle('fs-dialog-save', async (_, defaultName, content) => {
-    const mainWindow = dialogHost();
-    if (!mainWindow) return { ok: false, error: 'No window available' };
-    const result = await nativeDialog.showSaveDialog(mainWindow, {
-      defaultPath: defaultName || 'jarvis-export.md',
-      filters: [
-        { name: 'Markdown', extensions: ['md'] },
-        { name: 'Text', extensions: ['txt'] },
-        { name: 'JSON', extensions: ['json'] },
-      ]
-    });
-    if (!result.canceled && result.filePath) {
-      await fs.promises.writeFile(result.filePath, content, 'utf8');
-      return { ok: true, filePath: result.filePath };
+    try {
+      if (typeof auditStatus === 'function') {
+        const status = auditStatus();
+        if (status && status.durable === false) {
+          secAudit('EXPORT_SAVE', 'durable audit unavailable', 'FAIL_CLOSED');
+          return { ok: false, error: 'Export saving is disabled while durable audit logging is unavailable' };
+        }
+      }
+      if (typeof content !== 'string') {
+        return { ok: false, error: 'Export content must be a string' };
+      }
+      if (Buffer.byteLength(content, 'utf8') > MAX_EXPORT_SAVE_BYTES) {
+        return { ok: false, error: 'Export content is too large' };
+      }
+      const mainWindow = dialogHost();
+      if (!mainWindow) return { ok: false, error: 'No window available' };
+      const safeDefaultName = typeof defaultName === 'string' && defaultName.trim()
+        ? path.basename(defaultName.trim()).slice(0, 120)
+        : 'jarvis-export.md';
+      const result = await nativeDialog.showSaveDialog(mainWindow, {
+        defaultPath: safeDefaultName,
+        filters: [
+          { name: 'Markdown', extensions: ['md'] },
+          { name: 'Text', extensions: ['txt'] },
+          { name: 'JSON', extensions: ['json'] },
+        ],
+      });
+      if (!result.canceled && result.filePath) {
+        await fs.promises.writeFile(result.filePath, content, 'utf8');
+        secAudit('EXPORT_SAVE', path.basename(result.filePath), 'ALLOWED');
+        return { ok: true, filePath: result.filePath };
+      }
+      return { ok: false };
+    } catch (error) {
+      secAudit('EXPORT_SAVE', error.message, 'ERROR');
+      return { ok: false, error: error.message };
     }
-    return { ok: false };
   });
 
   const allowedDocumentPaths = new Set();
@@ -149,6 +173,9 @@ module.exports = function registerFileController({
       }
       const ext = path.extname(filePath).toLowerCase();
       if (!ALLOWED_DOC_EXTS.has(ext)) return { ok: false, error: 'Invalid extension' };
+      if (fs.lstatSync(filePath).isSymbolicLink()) {
+        return { ok: false, error: 'Symbolic links are not allowed' };
+      }
 
       const dataBuffer = await readBounded(filePath, MAX_DOC_SIZE);
       const { PDFParse } = require('pdf-parse');
@@ -172,6 +199,9 @@ module.exports = function registerFileController({
       }
       const ext = path.extname(filePath).toLowerCase();
       if (!ALLOWED_DOC_EXTS.has(ext)) return { ok: false, error: 'Invalid extension' };
+      if (fs.lstatSync(filePath).isSymbolicLink()) {
+        return { ok: false, error: 'Symbolic links are not allowed' };
+      }
 
       const dataBuffer = await readBounded(filePath, MAX_DOC_SIZE);
       if (!isProbablyText(dataBuffer)) return { ok: false, error: 'Document does not appear to be text' };

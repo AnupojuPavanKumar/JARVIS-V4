@@ -5,13 +5,10 @@ const {
   DEFAULT_CONTEXT_LENGTH,
   DEFAULT_OUTPUT_TOKENS,
 } = require('./model-capabilities');
+const { isPlainObject, stripDangerousKeys } = require('../../agent-policy');
 
 const DEFAULT_TIMEOUT_MS = 90_000;
 const VALID_ROLES = new Set(['system', 'user', 'assistant', 'tool']);
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function normalizeToolCall(call, index) {
   if (!call || typeof call !== 'object') {
@@ -41,6 +38,8 @@ function normalizeToolCall(call, index) {
   if (!isPlainObject(args)) {
     args = {};
     error = error || 'Tool arguments must be an object';
+  } else {
+    args = stripDangerousKeys(args);
   }
 
   if (typeof name !== 'string' || !name.trim()) {

@@ -175,10 +175,14 @@ class ToolRegistry {
       }
     }
 
+    const workspaceRoot = (context && typeof context.workspaceRoot === 'string' && context.workspaceRoot.trim())
+      ? context.workspaceRoot.trim()
+      : null;
     const executeOptions = {
       skill: tool,
       args,
       skillsDir: this.skillsDir,
+      ...(workspaceRoot ? { workspaceRoot } : {}),
       signal,
       timeoutMs: this.timeoutMs,
     };

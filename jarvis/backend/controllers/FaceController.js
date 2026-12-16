@@ -20,7 +20,7 @@
 'use strict';
 
 const { randomBytes, timingSafeEqual } = require('crypto');
-const { getAuthStatus, verifyPin } = require('../auth/auth-store');
+const { createPinRateLimiter, getAuthStatus, verifyPin } = require('../auth/auth-store');
 
 const FACE_MAX_ATTEMPTS = 5;
 const FACE_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
@@ -51,6 +51,7 @@ module.exports = function registerFaceController({
   disarmCamera,
   isCameraArmed,
   sendRenderer,
+  pinRateLimiter = null,
   now = () => Date.now(),
   makeNonce = () => randomBytes(32).toString('hex'),
   challengeTtlMs = DEFAULT_CHALLENGE_TTL_MS,
@@ -78,6 +79,7 @@ module.exports = function registerFaceController({
     ? paths.userData
     : app.getPath('userData');
   const authStatus = () => getAuthStatus(userDataPath);
+  const rateLimiter = pinRateLimiter || createPinRateLimiter({ userDataPath, now });
 
   function notifyRenderer(channel, payload) {
     if (typeof sendRenderer !== 'function') return;
@@ -529,16 +531,24 @@ module.exports = function registerFaceController({
     try {
       if (isLocked()) return { ok: false, error: 'Unlock JARVIS before removing face data' };
       if (!faceStore) return { ok: false, error: 'Face profile store is unavailable' };
+      const body = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
       const auth = await authStatus();
       if (auth.hasPin) {
-        if (typeof payload.pin !== 'string') {
+        const limit = await rateLimiter.check();
+        if (!limit.allowed) {
+          audit('FACE_DELETE', 'PIN rate limit reached', 'BLOCKED');
+          return { ok: false, error: limit.error || 'Too many failed PIN attempts. Try again later.' };
+        }
+        if (typeof body.pin !== 'string') {
           return { ok: false, error: 'Current PIN is required to remove face data' };
         }
-        const pinResult = await verifyPin(userDataPath, payload.pin);
+        const pinResult = await verifyPin(userDataPath, body.pin);
         if (!pinResult.ok) {
+          await rateLimiter.recordFailure();
           audit('FACE_DELETE', 'PIN check failed', 'FAIL');
           return { ok: false, error: 'Current PIN is incorrect' };
         }
+        await rateLimiter.clear();
       }
       cancelVerifier('profile-delete');
       const result = await faceStore.remove();

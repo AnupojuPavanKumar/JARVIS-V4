@@ -131,10 +131,11 @@ function renderTasksHTML(tasks) {
   });
   return sorted.map((t, si) => {
     const ri = tasks.indexOf(t);
+    const safePri = /^(HIGH|MED|LOW)$/i.test(String(t.priority || '')) ? String(t.priority).toUpperCase() : 'MED';
     return `<div class="task-item ${t.done ? 'done' : ''}">
       <input type="checkbox" ${t.done ? 'checked' : ''} data-change="toggleTask" data-arg-json="${ri}">
       <span class="task-text">${_kanbanEscHtml(t.text)}</span>
-      <span class="task-pri task-${t.priority.toLowerCase()}">${t.priority}</span>
+      <span class="task-pri task-${safePri.toLowerCase()}">${safePri}</span>
       <button class="item-del" data-action="deleteTask" data-arg-json="${ri}">✕</button>
     </div>`;
   }).join('') || '<div class="list-ph">Add tasks for today</div>';
@@ -182,7 +183,7 @@ function renderTBsHTML(tbs) {
     <div class="tb-item ${tb.done ? 'done' : ''}">
       <input type="checkbox" ${tb.done ? 'checked' : ''} data-change="toggleTB" data-arg-json="${i}">
       <span class="tb-task">${_kanbanEscHtml(tb.task)}</span>
-      <span class="tb-dur">${tb.mins}m</span>
+      <span class="tb-dur">${Number(tb.mins) || 0}m</span>
       <button class="item-del" data-action="deleteTB" data-arg-json="${i}">✕</button>
     </div>`).join('') || '<div class="list-ph">Plan your time blocks</div>';
 }

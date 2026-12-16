@@ -114,6 +114,6 @@ Blocked:
 
 ## Current focus
 
-**E0-01 and E0-02 are `DONE`.** The platform contract, win32 adapter, fail-closed unsupported adapter, path injection, and platform-neutral audit labels are in place. Next is **E0-03: subprocess and process control**. Do that before adding Gmail or Calendar code, so the connector work does not inherit Windows-only assumptions.
+**E0-01 and E0-02 are `DONE`. `E0-03` and Sprint 1 security remediation (`S1-01`–`S1-08`) are `REVIEW`.** Next up: `S1-09` (Phase B) and `E0-04`..`E0-09`.
 
 If `TASKS.md` and this file disagree, `TASKS.md` wins. Fix this file in the same change.

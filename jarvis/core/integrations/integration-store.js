@@ -4,6 +4,14 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+const {
+  CorruptStoreError,
+  createWriteQueue,
+  quarantineCorruptFile,
+  readJsonStrict,
+  writeJsonAtomic,
+} = require('../storage/atomic-json-store');
+
 const SCHEMA_VERSION = 1;
 const MAX_ACTIONS = 500;
 
@@ -207,20 +215,43 @@ class IntegrationStore {
     this.now = now;
     this.state = null;
     this.ready = null;
+    this._enqueue = createWriteQueue();
   }
 
   async init() {
     if (!this.ready) {
       this.ready = (async () => {
         await fs.promises.mkdir(this.baseDir, { recursive: true });
-        let raw = null;
+        let loaded;
         try {
-          raw = JSON.parse(await fs.promises.readFile(this.filePath, 'utf8'));
-        } catch {
-          raw = null;
+          loaded = await readJsonStrict(this.filePath);
+        } catch (error) {
+          if (error instanceof CorruptStoreError) {
+            const quarantinePath = await quarantineCorruptFile(this.filePath, this.now());
+            throw new CorruptStoreError('Integrations store is corrupt; failing closed without resetting scopes', {
+              filePath: this.filePath,
+              quarantinePath,
+              cause: error,
+            });
+          }
+          throw error;
+        }
+
+        if (!loaded.exists) {
+          this.state = defaultState(this.now());
+          await this._persist(this.state);
+          return this.stats();
+        }
+
+        const raw = loaded.data;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.version !== SCHEMA_VERSION) {
+          const quarantinePath = await quarantineCorruptFile(this.filePath, this.now());
+          throw new CorruptStoreError('Integrations store has invalid schema; failing closed', {
+            filePath: this.filePath,
+            quarantinePath,
+          });
         }
         this.state = normalizeState(raw, this.now());
-        await this._persist(this.state);
         return this.stats();
       })().catch(error => {
         this.ready = null;
@@ -235,9 +266,7 @@ class IntegrationStore {
   }
 
   async _persist(state) {
-    const tempPath = `${this.filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-    await fs.promises.rename(tempPath, this.filePath);
+    await writeJsonAtomic(this.filePath, state, { mode: 0o600 });
   }
 
   async read() {
@@ -247,16 +276,18 @@ class IntegrationStore {
 
   async update(mutator) {
     if (typeof mutator !== 'function') throw new Error('IntegrationStore.update requires a mutator');
-    await this._ensure();
-    const draft = clone(this.state);
-    const result = await mutator(draft);
-    draft.updatedAt = iso(this.now());
-    if (Array.isArray(draft.actions) && draft.actions.length > MAX_ACTIONS) {
-      draft.actions = draft.actions.slice(-MAX_ACTIONS);
-    }
-    await this._persist(draft);
-    this.state = draft;
-    return result === undefined ? clone(draft) : clone(result);
+    return this._enqueue(async () => {
+      await this._ensure();
+      const draft = clone(this.state);
+      const result = await mutator(draft);
+      draft.updatedAt = iso(this.now());
+      if (Array.isArray(draft.actions) && draft.actions.length > MAX_ACTIONS) {
+        draft.actions = draft.actions.slice(-MAX_ACTIONS);
+      }
+      await this._persist(draft);
+      this.state = draft;
+      return result === undefined ? clone(draft) : clone(result);
+    });
   }
 
   async getIntegration(name) {

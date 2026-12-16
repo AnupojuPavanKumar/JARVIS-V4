@@ -12,28 +12,93 @@ const TASK_TTL_MS        = 30 * 60 * 1000; // 30 minutes
 const UNTRACKED_CALL_LIMIT     = TASK_STEP_CAP;   // throwaway read calls…
 const UNTRACKED_CALL_WINDOW_MS = 60 * 1000;       // …allowed per minute
 
+const DANGEROUS_ARG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function findDangerousKey(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return null;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findDangerousKey(item, seen);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_ARG_KEYS.has(key)) return key;
+    const hit = findDangerousKey(value[key], seen);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function stripDangerousKeys(value, seen = new WeakMap()) {
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value)) return seen.get(value);
+  if (Array.isArray(value)) {
+    const out = [];
+    seen.set(value, out);
+    for (const item of value) out.push(stripDangerousKeys(item, seen));
+    return out;
+  }
+  const out = {};
+  seen.set(value, out);
+  for (const [key, entry] of Object.entries(value)) {
+    if (DANGEROUS_ARG_KEYS.has(key)) continue;
+    out[key] = stripDangerousKeys(entry, seen);
+  }
+  return out;
+}
+
 // ─── validateArgs ───────────────────────────────────────────────
 // Returns an error string, or null when args are valid.
 function validateArgs(skill, args) {
   if (!skill) return 'Skill not found';
+  if (!isPlainObject(args)) return `Invalid args object for skill "${skill.id}"`;
   const params = skill.params || {};
 
-  // Reject unknown keys
+  // Reject unknown keys and prototype-chain properties.
   for (const key of Object.keys(args)) {
-    if (!(key in params)) {
+    if (DANGEROUS_ARG_KEYS.has(key)) {
+      return `Disallowed param "${key}" for skill "${skill.id}"`;
+    }
+    if (!Object.prototype.hasOwnProperty.call(params, key)) {
       return `Unknown param "${key}" for skill "${skill.id}"`;
+    }
+    const nestedDanger = findDangerousKey(args[key]);
+    if (nestedDanger) {
+      return `Disallowed key "${nestedDanger}" in param "${key}" for skill "${skill.id}"`;
     }
   }
 
   for (const [key, schema] of Object.entries(params)) {
-    const val = args[key];
+    const val = Object.prototype.hasOwnProperty.call(args, key) ? args[key] : undefined;
 
     if (schema.required && (val === undefined || val === null || val === '')) {
       return `Missing required param "${key}" for skill "${skill.id}"`;
     }
 
     if (val !== undefined && val !== null) {
-      if (schema.type && typeof val !== schema.type) {
+      if (schema.type === 'array') {
+        if (!Array.isArray(val)) return `Param "${key}" must be type array, got ${typeof val}`;
+      } else if (schema.type === 'object') {
+        if (!isPlainObject(val)) return `Param "${key}" must be an object`;
+      } else if (schema.type === 'number') {
+        if (typeof val !== 'number' || !Number.isFinite(val)) {
+          return `Param "${key}" must be a finite number`;
+        }
+      } else if (schema.type === 'integer') {
+        if (typeof val !== 'number' || !Number.isInteger(val)) {
+          return `Param "${key}" must be an integer`;
+        }
+      } else if (schema.type && typeof val !== schema.type) {
         return `Param "${key}" must be type ${schema.type}, got ${typeof val}`;
       }
       if (schema.enum && !schema.enum.includes(val)) {
@@ -206,4 +271,13 @@ async function _evaluateStep({ skill, args, risk, taskRec, confirmFn, persist })
   return { ok: true, taskRec };
 }
 
-module.exports = { validateArgs, AgentTaskStore, authorize, TASK_STEP_CAP, TASK_TTL_MS };
+module.exports = {
+  DANGEROUS_ARG_KEYS,
+  isPlainObject,
+  stripDangerousKeys,
+  validateArgs,
+  AgentTaskStore,
+  authorize,
+  TASK_STEP_CAP,
+  TASK_TTL_MS,
+};

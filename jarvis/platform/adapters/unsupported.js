@@ -52,6 +52,9 @@ function createUnsupportedPlatform({
       async run() {
         throw new Error(detail);
       },
+      launch() {
+        throw new Error(detail);
+      },
     }),
     processes: Object.freeze({
       async list() {
@@ -60,8 +63,28 @@ function createUnsupportedPlatform({
       async killTree() {
         throw new Error(detail);
       },
+      async terminate() {
+        throw new Error(detail);
+      },
+      async killByName() {
+        throw new Error(detail);
+      },
+      terminateChild() {
+        return false;
+      },
       isProtected() {
         return true;
+      },
+    }),
+    apps: Object.freeze({
+      isAllowed() {
+        return false;
+      },
+      async open() {
+        return { ok: false, error: detail };
+      },
+      async openUrl() {
+        return { ok: false, error: detail };
       },
     }),
     autostart: Object.freeze({

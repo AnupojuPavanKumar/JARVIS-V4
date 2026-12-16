@@ -117,16 +117,25 @@ test('auth UI: boot completion cannot leave a permanent black overlay', () => {
   const source = read('renderer/renderer.js');
   assert.match(source, /if \(!bt\) \{ window\.__jarvisBooted = true; bs\.classList\.add\("hidden"\)/);
   assert.match(source, /Never let the boot overlay strand the app/);
-  assert.match(source, /failsafe = setTimeout\(finish, 20000\)/);
+  assert.match(source, /failsafe = setTimeout\(\(\) => finish\(true\), 20000\)/);
 });
 
-test('auth UI: the boot intro is calm, reduced-motion aware, and silent', () => {
+test('auth UI: the boot intro is angular/lattice-based (no orbs/circles), reduced-motion aware, and silent', () => {
   const html = read('renderer/index.html');
   const css = read('renderer/style.css');
   const source = read('renderer/renderer.js');
-  assert.match(html, /class="boot-emblem"/);
-  assert.match(html, /id="boot-progress-fill"/);
+  const bootMarkup = html.match(/<div id="boot-screen"[\s\S]*?<\/div>\s*\n\s*<!-- Cinematic Shutdown/i)?.[0] || '';
+  assert.ok(bootMarkup.length > 0, 'boot-screen block must exist');
+  assert.match(bootMarkup, /class="boot-emblem"/);
+  assert.match(bootMarkup, /class="boot-lattice-svg"/);
+  assert.match(bootMarkup, /class="boot-prism-core"/);
+  assert.match(bootMarkup, /class="boot-curtain boot-curtain-top"/);
+  assert.match(bootMarkup, /class="boot-top-block"/);
+  assert.match(bootMarkup, /id="boot-phase-label"/);
+  assert.match(bootMarkup, /id="boot-progress-fill"/);
+  assert.doesNotMatch(bootMarkup, /class="boot-core"|boot-orbit|<circle\b/i);
   assert.match(css, /\.boot-line\.visible/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(css, /bootExplode|bootHexIgnite|bootFlickerGrid/);
   assert.match(source, /"All systems nominal"/);

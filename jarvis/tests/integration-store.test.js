@@ -102,3 +102,44 @@ test('action log caps retained entries and exposes no content fields', async () 
     fs.rmSync(baseDir, { recursive: true, force: true });
   }
 });
+
+test('S1-06: corrupt integrations.json fails closed, quarantines file, and does not reset defaults', async () => {
+  const baseDir = tempDir();
+  try {
+    const filePath = path.join(baseDir, 'integrations.json');
+    fs.writeFileSync(filePath, '{not-valid-json', 'utf8');
+
+    const store = new IntegrationStore({ baseDir, now: () => NOW });
+    await assert.rejects(
+      () => store.init(),
+      err => err && err.name === 'CorruptStoreError' && fs.existsSync(err.quarantinePath),
+    );
+    assert.equal(fs.readFileSync(filePath, 'utf8'), '{not-valid-json');
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('S1-06: concurrent updates serialize cleanly without losing writes', async () => {
+  const baseDir = tempDir();
+  try {
+    const store = new IntegrationStore({ baseDir, now: () => NOW });
+    await store.init();
+
+    await Promise.all([
+      store.recordAction({ integration: 'notes', action: 'notes_search', scope: 'notes.read', metadata: { seq: 1 } }),
+      store.recordAction({ integration: 'notes', action: 'notes_search', scope: 'notes.read', metadata: { seq: 2 } }),
+      store.setScopes('email', ['email.read']),
+    ]);
+
+    const actions = await store.listActions({ limit: 10 });
+    assert.equal(actions.length, 2);
+    const reloaded = new IntegrationStore({ baseDir, now: () => NOW });
+    const state = await reloaded.read();
+    assert.equal(state.integrations.email.enabled, true);
+    assert.deepEqual(state.integrations.email.scopes, ['email.read']);
+    assert.equal(state.actions.length, 2);
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});

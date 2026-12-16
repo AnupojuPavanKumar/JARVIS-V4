@@ -568,3 +568,18 @@ test('face controller: enable toggle requires an unlocked session', async t => {
   assert.equal(unlocked.ok, true);
   assert.equal(unlocked.status.enabled, false);
 });
+
+test('S1-05: face-delete rate limits repeated wrong PIN attempts', async t => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  await writePin(dir, '1234');
+  const h = makeHarness(dir, { locked: false });
+
+  for (let i = 0; i < 5; i += 1) {
+    const fail = await h.ipcMain.invoke('face-delete', { pin: '0000' });
+    assert.equal(fail.ok, false);
+  }
+  const blocked = await h.ipcMain.invoke('face-delete', { pin: '1234' });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /Too many failed PIN attempts/i);
+});

@@ -125,3 +125,24 @@ test('honors an external abort signal', async () => {
 
   await assert.rejects(promise, /stop now/);
 });
+
+test('S1-02: normalizeResponse strips __proto__, constructor, and prototype from native tool args', () => {
+  const normalized = normalizeResponse({
+    message: {
+      content: '',
+      tool_calls: [{
+        function: {
+          name: 'weather',
+          arguments: '{"city":"Paris","__proto__":{"admin":true},"nested":{"constructor":{"x":1},"ok":2}}',
+        },
+      }],
+    },
+  });
+
+  const args = normalized.toolCalls[0].arguments;
+  assert.equal(Object.prototype.hasOwnProperty.call(args, '__proto__'), false);
+  assert.equal(args.admin, undefined);
+  assert.equal(({}).admin, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(args.nested, 'constructor'), false);
+  assert.deepEqual(args, { city: 'Paris', nested: { ok: 2 } });
+});

@@ -7,37 +7,13 @@ const path = require('node:path');
 const { spawn: defaultSpawn } = require('node:child_process');
 
 const { appAssetPath } = require('../../backend/asar-paths');
+const { createAppLauncher } = require('../apps');
 const { createCapabilities } = require('../contract');
+const { createWindowsProcesses } = require('../processes');
+const { createShell } = require('../shell');
 
-const DEFAULT_COMMAND_TIMEOUT_MS = 30000;
-const MAX_COMMAND_TIMEOUT_MS = 120000;
-const MAX_COMMAND_OUTPUT_BYTES = 512 * 1024;
-const MAX_PROCESS_LIST_BYTES = 4 * 1024 * 1024;
-const TASKLIST_TIMEOUT_MS = 10000;
-const TASKKILL_TIMEOUT_MS = 10000;
 const AUTOSTART_ARG = '--jarvis-autostart';
 const HIDDEN_ARG = '--jarvis-hidden';
-
-// Default-deny list. A process must be explicitly absent from this set to be
-// terminated. Names are stored without a trailing `.exe` and compared in
-// lowercase, matching the existing SystemController and kill_process skill.
-const PROTECTED_PROCESSES = new Set([
-  // NT kernel and session manager
-  'system', 'registry', 'memory compression', 'secure system',
-  'smss', 'csrss', 'lsass', 'lsaiso', 'wininit', 'winlogon',
-  // Service control
-  'services', 'svchost',
-  // Desktop, shell, audio, and font helpers
-  'dwm', 'explorer', 'audiodg', 'fontdrvhost', 'sihost',
-  // Boot and task helpers
-  'spoolsv', 'taskhost', 'taskhostw', 'lsm', 'winrt', 'ntoskrnl',
-  // Anti-malware and EDR agents
-  'msmpeng', 'smartscreen', 'securityhealthservice',
-  'antimalware service executable', 'csfalconservice', 'sentinelagent',
-  'cylancesvc', 'cb', 'carbonblack', 'xagt', 'falcon-sensor', 'taniumclient',
-  // JARVIS ecosystem: never self-terminate
-  'electron', 'jarvis', 'ollama', 'ollama app', 'node',
-]);
 
 const BUNDLED_BINARIES = Object.freeze({
   piper: Object.freeze(['bin', 'piper', 'piper', 'piper.exe']),
@@ -65,24 +41,6 @@ function isFile(filePath) {
   }
 }
 
-function normalizeTimeout(value) {
-  if (value === undefined || value === null) return DEFAULT_COMMAND_TIMEOUT_MS;
-  const numeric = Number(value);
-  if (!Number.isInteger(numeric) || numeric <= 0) {
-    throw new TypeError('timeoutMs must be a positive integer');
-  }
-  return Math.min(numeric, MAX_COMMAND_TIMEOUT_MS);
-}
-
-function normalizeMaxOutput(value) {
-  if (value === undefined || value === null) return MAX_COMMAND_OUTPUT_BYTES;
-  const numeric = Number(value);
-  if (!Number.isInteger(numeric) || numeric <= 0) {
-    throw new TypeError('maxOutputBytes must be a positive integer');
-  }
-  return Math.min(numeric, MAX_COMMAND_OUTPUT_BYTES);
-}
-
 function resolveOnPath(executable, env) {
   const source = env && typeof env === 'object' ? env : {};
   const pathValue = typeof source.PATH === 'string'
@@ -97,49 +55,6 @@ function resolveOnPath(executable, env) {
   return null;
 }
 
-function parseCsvLine(line) {
-  const fields = [];
-  let value = '';
-  let quoted = false;
-
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    if (quoted) {
-      if (char === '"' && line[index + 1] === '"') {
-        value += '"';
-        index += 1;
-      } else if (char === '"') {
-        quoted = false;
-      } else {
-        value += char;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === ',') {
-      fields.push(value);
-      value = '';
-    } else {
-      value += char;
-    }
-  }
-  fields.push(value);
-  return fields;
-}
-
-function parseTasklistCsv(output) {
-  const processes = [];
-  for (const line of String(output || '').split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const fields = parseCsvLine(line);
-    if (fields.length < 2) continue;
-    const name = fields[0].trim();
-    const pid = Number.parseInt(fields[1], 10);
-    if (!name || !Number.isInteger(pid) || pid <= 0) continue;
-    processes.push({ pid, name });
-  }
-  return processes;
-}
-
 function hashFile(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -150,177 +65,10 @@ function hashFile(filePath) {
   });
 }
 
-/**
- * Terminate a spawned process and its children. Windows has no process-group
- * signal, so the tree kill goes through taskkill with the existing flags.
- * The caller resolves after the kill is issued; E0-03 owns any wait-for-close
- * refinement.
- */
-function terminateChild(spawnImpl, child) {
-  const pid = child && Number.isInteger(child.pid) ? child.pid : null;
-  if (!pid) {
-    try {
-      child.kill();
-    } catch (_) {
-      // The process may already have exited.
-    }
-    return;
-  }
 
-  try {
-    const killer = spawnImpl('taskkill', ['/PID', String(pid), '/T', '/F'], {
-      shell: false,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    killer.on('error', () => {
-      try {
-        child.kill();
-      } catch (_) {
-        // Best effort after taskkill failed.
-      }
-    });
-    if (typeof killer.unref === 'function') killer.unref();
-  } catch (_) {
-    try {
-      child.kill();
-    } catch (_) {
-      // Best effort after taskkill could not start.
-    }
-  }
-}
 
-/**
- * Spawn a process without a shell and collect bounded output.
- *
- * The caller supplies the executable and argument vector; nothing is passed
- * through `cmd.exe` or a shell string.
- */
-function spawnCollect(spawnImpl, file, args, {
-  cwd,
-  env,
-  timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
-  maxOutputBytes = MAX_COMMAND_OUTPUT_BYTES,
-} = {}) {
-  return new Promise(resolve => {
-    let child;
-    try {
-      child = spawnImpl(file, args, {
-        cwd,
-        env,
-        shell: false,
-        windowsHide: true,
-        detached: false,
-      });
-    } catch (error) {
-      resolve({
-        ok: false,
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-        timedOut: false,
-        outputLimitExceeded: false,
-        error: errorMessage(error),
-      });
-      return;
-    }
 
-    const stdoutChunks = [];
-    const stderrChunks = [];
-    let collectedBytes = 0;
-    let settled = false;
-    let timedOut = false;
-    let outputLimitExceeded = false;
-    let timer = null;
 
-    const buildResult = (code) => {
-      const ok = !timedOut && !outputLimitExceeded && code === 0;
-      let error = null;
-      if (timedOut) error = `Command timed out after ${timeoutMs} ms`;
-      else if (outputLimitExceeded) error = `Command output exceeded ${maxOutputBytes} bytes and was terminated`;
-      else if (code !== 0) error = `Process exited with code ${code}`;
-      return {
-        ok,
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
-        exitCode: Number.isInteger(code) ? code : 1,
-        timedOut,
-        outputLimitExceeded,
-        error,
-      };
-    };
-
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      resolve(result);
-    };
-
-    const terminate = () => terminateChild(spawnImpl, child);
-
-    const append = (chunks, chunk) => {
-      if (settled || outputLimitExceeded) return;
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-      const remaining = maxOutputBytes - collectedBytes;
-      if (remaining <= 0) {
-        outputLimitExceeded = true;
-        terminate();
-        finish(buildResult(1));
-        return;
-      }
-      if (buffer.length > remaining) {
-        chunks.push(buffer.subarray(0, remaining));
-        collectedBytes = maxOutputBytes;
-        outputLimitExceeded = true;
-        terminate();
-        finish(buildResult(1));
-        return;
-      }
-      chunks.push(buffer);
-      collectedBytes += buffer.length;
-    };
-
-    if (child.stdout && typeof child.stdout.on === 'function') {
-      child.stdout.on('data', chunk => append(stdoutChunks, chunk));
-      child.stdout.on('error', error => finish({
-        ...buildResult(1),
-        ok: false,
-        error: errorMessage(error),
-      }));
-    }
-    if (child.stderr && typeof child.stderr.on === 'function') {
-      child.stderr.on('data', chunk => append(stderrChunks, chunk));
-      child.stderr.on('error', error => finish({
-        ...buildResult(1),
-        ok: false,
-        error: errorMessage(error),
-      }));
-    }
-    if (typeof child.on !== 'function') {
-      finish({
-        ...buildResult(1),
-        ok: false,
-        error: 'spawned process does not expose an event emitter',
-      });
-      return;
-    }
-
-    child.on('error', error => finish({
-      ...buildResult(1),
-      ok: false,
-      error: errorMessage(error),
-    }));
-    child.on('close', code => finish(buildResult(Number.isInteger(code) ? code : 1)));
-
-    timer = setTimeout(() => {
-      timedOut = true;
-      terminate();
-      finish(buildResult(1));
-    }, timeoutMs);
-    if (typeof timer.unref === 'function') timer.unref();
-  });
-}
 
 function readAppPath(app, name) {
   if (!app || typeof app.getPath !== 'function') {
@@ -478,60 +226,20 @@ function createWin32Platform({
     faceUnlock: true,
   });
 
-  const shellApi = Object.freeze({
+  const processes = createWindowsProcesses({ spawn });
+  const shellApi = createShell({
     kind: 'powershell',
     executable: 'powershell.exe',
-    async run(file, args, options = {}) {
-      if (typeof file !== 'string' || file.length === 0) {
-        throw new TypeError('shell.run requires an executable');
-      }
-      if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) {
-        throw new TypeError('shell.run requires an array of string arguments');
-      }
-      if (options !== null && options !== undefined && (typeof options !== 'object' || Array.isArray(options))) {
-        throw new TypeError('shell.run options must be an object');
-      }
-      const record = options || {};
-      const cwd = typeof record.cwd === 'string' && record.cwd.length > 0 ? record.cwd : undefined;
-      const env = record.env && typeof record.env === 'object' && !Array.isArray(record.env)
-        ? record.env
-        : undefined;
-      return spawnCollect(spawn, file, args, {
-        cwd,
-        env,
-        timeoutMs: normalizeTimeout(record.timeoutMs),
-        maxOutputBytes: normalizeMaxOutput(record.maxOutputBytes),
-      });
-    },
+    spawn,
+    platformId: 'win32',
+    terminate: processes.terminateChild,
   });
-
-  const processes = Object.freeze({
-    async list() {
-      const result = await spawnCollect(spawn, 'tasklist', ['/FO', 'CSV', '/NH'], {
-        timeoutMs: TASKLIST_TIMEOUT_MS,
-        maxOutputBytes: MAX_PROCESS_LIST_BYTES,
-      });
-      if (!result.ok) {
-        throw new Error(result.error || 'tasklist failed');
-      }
-      return parseTasklistCsv(result.stdout);
-    },
-    async killTree(pid) {
-      if (!Number.isInteger(pid) || pid <= 0) {
-        throw new TypeError('processes.killTree requires a positive integer pid');
-      }
-      const result = await spawnCollect(spawn, 'taskkill', ['/PID', String(pid), '/T', '/F'], {
-        timeoutMs: TASKKILL_TIMEOUT_MS,
-        maxOutputBytes: 64 * 1024,
-      });
-      if (result.ok || result.exitCode === 128) return;
-      throw new Error(result.error || `taskkill exited with code ${result.exitCode}`);
-    },
-    isProtected(name) {
-      const normalized = normalizeProcessName(name);
-      if (!normalized) return true;
-      return PROTECTED_PROCESSES.has(normalized);
-    },
+  const apps = createAppLauncher({
+    platformId: 'win32',
+    spawn,
+    openPath: shell && typeof shell.openPath === 'function'
+      ? target => shell.openPath(target)
+      : null,
   });
 
   const autostart = Object.freeze({
@@ -719,6 +427,7 @@ function createWin32Platform({
     paths,
     shell: shellApi,
     processes,
+    apps,
     autostart,
     binaries,
     secrets,
@@ -729,10 +438,5 @@ function createWin32Platform({
 module.exports = {
   AUTOSTART_ARG,
   HIDDEN_ARG,
-  MAX_COMMAND_OUTPUT_BYTES,
-  MAX_COMMAND_TIMEOUT_MS,
-  PROTECTED_PROCESSES,
   createWin32Platform,
-  normalizeProcessName,
-  parseTasklistCsv,
 };

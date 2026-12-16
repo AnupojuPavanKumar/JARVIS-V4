@@ -1,8 +1,7 @@
 'use strict';
 
 const { findJsonObjects, parseJsonValue } = require('../util/json-extract');
-
-const DANGEROUS_ARG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const { DANGEROUS_ARG_KEYS, stripDangerousKeys } = require('../../agent-policy');
 
 function sanitizeArgs(value) {
   if (value === undefined || value === null) return { args: {} };
@@ -18,12 +17,7 @@ function sanitizeArgs(value) {
     return { args: {}, error: 'Tool arguments must be an object' };
   }
 
-  const args = {};
-  for (const [key, entry] of Object.entries(parsed)) {
-    if (DANGEROUS_ARG_KEYS.has(key)) continue;
-    args[key] = entry;
-  }
-  return { args };
+  return { args: stripDangerousKeys(parsed) };
 }
 
 function normalizeFallbackCall(value) {

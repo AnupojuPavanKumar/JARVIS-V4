@@ -1,8 +1,15 @@
 'use strict';
 
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+
+const {
+  CorruptStoreError,
+  createWriteQueue,
+  quarantineCorruptFile,
+  readJsonStrict,
+  writeJsonAtomic,
+} = require('../storage/atomic-json-store');
 
 const VAULT_VERSION = 1;
 const MAX_SECRET_BYTES = 64 * 1024;
@@ -27,28 +34,52 @@ class SecretVault {
     this.now = now;
     this.state = null;
     this.ready = null;
+    this._enqueue = createWriteQueue();
   }
 
   async init() {
     if (!this.ready) {
       this.ready = (async () => {
         await fs.promises.mkdir(path.dirname(this.filePath), { recursive: true });
-        let raw = null;
+        let loaded;
         try {
-          raw = JSON.parse(await fs.promises.readFile(this.filePath, 'utf8'));
-        } catch {
-          raw = null;
+          loaded = await readJsonStrict(this.filePath);
+        } catch (error) {
+          if (error instanceof CorruptStoreError) {
+            const quarantinePath = await quarantineCorruptFile(this.filePath, this.now());
+            throw new CorruptStoreError('Secret vault is corrupt; refusing to overwrite stored secrets', {
+              filePath: this.filePath,
+              quarantinePath,
+              cause: error,
+            });
+          }
+          throw error;
         }
-        this.state = {
-          version: VAULT_VERSION,
-          secrets: raw && raw.secrets && typeof raw.secrets === 'object' ? raw.secrets : {},
-        };
-        for (const [name, entry] of Object.entries(this.state.secrets)) {
-          if (!entry || typeof entry.ciphertext !== 'string' || !/^[a-z][a-z0-9_-]{1,40}$/.test(name)) {
-            delete this.state.secrets[name];
+
+        if (!loaded.exists) {
+          this.state = { version: VAULT_VERSION, secrets: {} };
+          await this._persist(this.state);
+          return this.list();
+        }
+
+        const raw = loaded.data;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+          || raw.version !== VAULT_VERSION
+          || !raw.secrets || typeof raw.secrets !== 'object' || Array.isArray(raw.secrets)) {
+          const quarantinePath = await quarantineCorruptFile(this.filePath, this.now());
+          throw new CorruptStoreError('Secret vault has invalid schema; refusing to overwrite', {
+            filePath: this.filePath,
+            quarantinePath,
+          });
+        }
+
+        const secrets = {};
+        for (const [name, entry] of Object.entries(raw.secrets)) {
+          if (entry && typeof entry.ciphertext === 'string' && /^[a-z][a-z0-9_-]{1,40}$/.test(name)) {
+            secrets[name] = entry;
           }
         }
-        await this._persist(this.state);
+        this.state = { version: VAULT_VERSION, secrets };
         return this.list();
       })().catch(error => {
         this.ready = null;
@@ -63,29 +94,29 @@ class SecretVault {
   }
 
   async _persist(state) {
-    const tempPath = `${this.filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-    await fs.promises.rename(tempPath, this.filePath);
+    await writeJsonAtomic(this.filePath, state, { mode: 0o600 });
   }
 
   async set(integration, secret) {
     assertIntegrationName(integration);
     if (typeof secret !== 'string' || !secret) throw new Error('Secret must be a non-empty string');
     if (Buffer.byteLength(secret, 'utf8') > MAX_SECRET_BYTES) throw new Error('Secret is too large');
-    await this._ensure();
-    const encrypted = await this.encrypt(secret);
-    if (!Buffer.isBuffer(encrypted) && !(encrypted instanceof Uint8Array)) {
-      throw new Error('Encryptor must return a Buffer');
-    }
-    const ciphertext = Buffer.from(encrypted).toString('base64');
-    const draft = structuredClone(this.state);
-    draft.secrets[integration] = {
-      ciphertext,
-      updatedAt: new Date(this.now()).toISOString(),
-    };
-    await this._persist(draft);
-    this.state = draft;
-    return { integration, updatedAt: draft.secrets[integration].updatedAt };
+    return this._enqueue(async () => {
+      await this._ensure();
+      const encrypted = await this.encrypt(secret);
+      if (!Buffer.isBuffer(encrypted) && !(encrypted instanceof Uint8Array)) {
+        throw new Error('Encryptor must return a Buffer');
+      }
+      const ciphertext = Buffer.from(encrypted).toString('base64');
+      const draft = structuredClone(this.state);
+      draft.secrets[integration] = {
+        ciphertext,
+        updatedAt: new Date(this.now()).toISOString(),
+      };
+      await this._persist(draft);
+      this.state = draft;
+      return { integration, updatedAt: draft.secrets[integration].updatedAt };
+    });
   }
 
   async get(integration) {
@@ -100,13 +131,15 @@ class SecretVault {
 
   async delete(integration) {
     assertIntegrationName(integration);
-    await this._ensure();
-    const draft = structuredClone(this.state);
-    const existed = Boolean(draft.secrets[integration]);
-    delete draft.secrets[integration];
-    await this._persist(draft);
-    this.state = draft;
-    return { deleted: existed };
+    return this._enqueue(async () => {
+      await this._ensure();
+      const draft = structuredClone(this.state);
+      const existed = Boolean(draft.secrets[integration]);
+      delete draft.secrets[integration];
+      await this._persist(draft);
+      this.state = draft;
+      return { deleted: existed };
+    });
   }
 
   async list() {

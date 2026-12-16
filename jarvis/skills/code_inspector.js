@@ -1,43 +1,41 @@
 // code_inspector.js — JARVIS skill: Securely reads and inspects text files
 // args: { targetPath: string }
-const path = require('path');
+'use strict';
+
 const fs = require('fs');
+const {
+  isBinaryFile,
+  parseSkillArgs,
+  resolveConfinedPath,
+  resolveWorkspaceRoot,
+} = require('../core/skills/path-confinement');
 
-const args = JSON.parse(process.argv[2] || '{}');
-const targetPath = args.targetPath || '.';
+const parsed = parseSkillArgs(process.argv);
+if (!parsed.ok) {
+  console.log(JSON.stringify({ ok: false, error: parsed.error }));
+  process.exit(0);
+}
 
-// Determine the true root of the workspace. Prefer an explicitly supplied
-// workspace root, but only if it resolves to a valid existing directory.
+const args = parsed.args;
+const targetPath = typeof args.targetPath === 'string' && args.targetPath.trim()
+  ? args.targetPath.trim()
+  : '.';
+
 let workspaceRoot;
-if (args.workspaceRoot) {
-  try {
-    const candidate = fs.realpathSync(args.workspaceRoot);
-    if (fs.statSync(candidate).isDirectory()) {
-      workspaceRoot = candidate;
-    }
-  } catch (e) {
-    // Invalid workspace root, fall back to the default below.
-  }
-}
-if (!workspaceRoot) {
-  workspaceRoot = fs.realpathSync(path.resolve(__dirname, '../../'));
-}
-const absolutePath = path.resolve(workspaceRoot, targetPath);
-
-let realPath;
 try {
-  realPath = fs.realpathSync(absolutePath);
+  workspaceRoot = resolveWorkspaceRoot();
 } catch (e) {
-  console.log(JSON.stringify({ ok: false, error: 'Path does not exist: ' + targetPath }));
+  console.log(JSON.stringify({ ok: false, error: `Invalid workspace root: ${e.message}` }));
   process.exit(0);
 }
 
-// Security Check: Ensure the resolved path is inside the workspace
-if (realPath !== workspaceRoot && !realPath.startsWith(workspaceRoot + path.sep)) {
-  console.log(JSON.stringify({ ok: false, error: 'Access Denied: Path is outside the approved workspace root.' }));
+const resolved = resolveConfinedPath(workspaceRoot, targetPath);
+if (!resolved.ok) {
+  console.log(JSON.stringify({ ok: false, error: resolved.error }));
   process.exit(0);
 }
 
+const realPath = resolved.realPath;
 const stat = fs.statSync(realPath);
 if (stat.isDirectory()) {
   const files = fs.readdirSync(realPath);
@@ -45,33 +43,14 @@ if (stat.isDirectory()) {
   process.exit(0);
 }
 
-// Binary check: Prevent reading huge binaries into LLM context
-const ext = path.extname(realPath).toLowerCase();
-const binaryExts = ['.exe', '.dll', '.png', '.jpg', '.jpeg', '.gif', '.pdf', '.zip', '.tar', '.gz'];
-if (binaryExts.includes(ext)) {
-  console.log(JSON.stringify({ ok: false, error: 'Access Denied: Cannot inspect binary files.' }));
+const binaryError = isBinaryFile(realPath);
+if (binaryError) {
+  console.log(JSON.stringify({ ok: false, error: binaryError }));
   process.exit(0);
-}
-
-// Null byte check as a fallback for unknown binary extensions
-try {
-  const fd = fs.openSync(realPath, 'r');
-  const buffer = Buffer.alloc(1024);
-  const bytesRead = fs.readSync(fd, buffer, 0, 1024, 0);
-  fs.closeSync(fd);
-  for (let i = 0; i < bytesRead; i++) {
-    if (buffer[i] === 0) {
-      console.log(JSON.stringify({ ok: false, error: 'Access Denied: File contains binary null bytes.' }));
-      process.exit(0);
-    }
-  }
-} catch (e) {
-  // Ignore if unreadable, the readFileSync will catch it.
 }
 
 try {
   const content = fs.readFileSync(realPath, 'utf8');
-  // Limit output to prevent blowing up the LLM context window
   if (content.length > 20000) {
     console.log(JSON.stringify({ ok: true, data: content.substring(0, 20000) + '\n\n...[FILE TRUNCATED DUE TO SIZE]...' }));
   } else {

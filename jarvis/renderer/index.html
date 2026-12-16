@@ -86,21 +86,80 @@
     </div>
   </div>
 
-  <!-- Calm Boot Sequence -->
+  <!-- Telemetry Lattice Boot Sequence -->
   <div id="boot-screen" class="hidden" role="status" aria-label="JARVIS is starting">
+    <div class="boot-backdrop" aria-hidden="true">
+      <div class="boot-horizon-grid"></div>
+      <div class="boot-scan-beam"></div>
+      <div class="boot-curtain boot-curtain-top"></div>
+      <div class="boot-curtain boot-curtain-bottom"></div>
+    </div>
+    <div class="boot-frame" aria-hidden="true">
+      <div class="boot-top-block">
+        <div class="boot-top-left">
+          <span class="boot-top-glyph">&#x2B21;</span>
+          <span class="boot-top-tag">SYS // CORE-02</span>
+        </div>
+        <div class="boot-top-spine">
+          <span class="boot-top-spine-beam"></span>
+        </div>
+        <div class="boot-top-center">
+          <span class="boot-phase-label" id="boot-phase-label">CALIBRATING</span>
+        </div>
+        <div class="boot-top-spine">
+          <span class="boot-top-spine-beam boot-top-spine-beam-r"></span>
+        </div>
+        <div class="boot-top-right">
+          <div class="boot-top-meters">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="boot-top-tag">SECURE LINK</span>
+        </div>
+      </div>
+      <span class="boot-bracket boot-bracket-tl"></span>
+      <span class="boot-bracket boot-bracket-tr"></span>
+      <span class="boot-bracket boot-bracket-bl"></span>
+      <span class="boot-bracket boot-bracket-br"></span>
+      <div class="boot-rail boot-rail-left">
+        <span class="boot-tick"></span><span class="boot-tick"></span><span class="boot-tick"></span><span class="boot-tick"></span>
+      </div>
+      <div class="boot-rail boot-rail-right">
+        <span class="boot-tick"></span><span class="boot-tick"></span><span class="boot-tick"></span><span class="boot-tick"></span>
+      </div>
+    </div>
     <div id="boot-core-flash" aria-hidden="true">
       <div class="boot-emblem">
-        <span class="boot-orbit boot-orbit-outer"></span>
-        <span class="boot-orbit boot-orbit-inner"></span>
-        <span class="boot-core"></span>
+        <svg class="boot-lattice-svg" viewBox="0 0 220 220" width="220" height="220" fill="none" aria-hidden="true">
+          <polygon class="boot-oct-outer" points="68,14 152,14 206,68 206,152 152,206 68,206 14,152 14,68" />
+          <polygon class="boot-oct-mid" points="78,32 142,32 188,78 188,142 142,188 78,188 32,142 32,78" />
+          <polyline class="boot-chevron boot-chevron-n" points="86,62 110,44 134,62" />
+          <polyline class="boot-chevron boot-chevron-s" points="86,158 110,176 134,158" />
+          <polyline class="boot-chevron boot-chevron-w" points="62,86 44,110 62,134" />
+          <polyline class="boot-chevron boot-chevron-e" points="158,86 176,110 158,134" />
+          <polygon class="boot-diamond-frame" points="110,66 154,110 110,154 66,110" />
+          <polygon class="boot-prism-core" points="110,82 138,110 110,138 82,110" />
+          <line class="boot-axis boot-axis-h" x1="22" y1="110" x2="70" y2="110" />
+          <line class="boot-axis boot-axis-h" x1="150" y1="110" x2="198" y2="110" />
+          <line class="boot-axis boot-axis-v" x1="110" y1="22" x2="110" y2="52" />
+          <line class="boot-axis boot-axis-v" x1="110" y1="168" x2="110" y2="198" />
+        </svg>
+        <div class="boot-equalizer">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
       </div>
       <div class="boot-wordmark">
-        <span class="boot-name">J.A.R.V.I.S</span>
+        <div class="boot-wordmark-line">
+          <span class="boot-name">J.A.R.V.I.S</span>
+        </div>
+        <div class="boot-wordmark-rule"></div>
         <span class="boot-sub">PERSONAL INTELLIGENCE</span>
       </div>
     </div>
     <div id="boot-terminal" aria-hidden="true"></div>
-    <div class="boot-progress" aria-hidden="true"><span id="boot-progress-fill"></span></div>
+    <div class="boot-progress-wrap" aria-hidden="true">
+      <div class="boot-progress"><span id="boot-progress-fill"></span></div>
+      <span class="boot-skip-hint">PRESS ANY KEY OR CLICK TO SKIP</span>
+    </div>
   </div>
 
   <!-- Cinematic Shutdown Sequence -->

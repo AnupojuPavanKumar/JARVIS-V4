@@ -77,7 +77,12 @@ class FaceProfileStore {
 
   encryptionAvailable() {
     try {
-      return !!this.safeStorage && this.safeStorage.isEncryptionAvailable();
+      if (!this.safeStorage || this.safeStorage.isEncryptionAvailable() !== true) return false;
+      if (typeof this.safeStorage.getSelectedStorageBackend === 'function'
+        && this.safeStorage.getSelectedStorageBackend() === 'basic_text') {
+        return false;
+      }
+      return true;
     } catch {
       return false;
     }

@@ -158,14 +158,15 @@
     {
       "id": "process_manager",
       "name": "Process Manager",
-      "description": "Lists running processes by memory usage. Can terminate processes with confirmation (system-critical processes are protected).",
+      "description": "Lists running processes and can terminate a selected process with confirmation (system-critical processes are protected).",
       "trigger": ["list processes", "running apps", "kill process", "what's running", "task manager", "memory hog"],
       "script": "process_manager.js",
-      "scriptHash": "a18716e2b9b75e1ddb0360eb6fbe28fbc43ef7ebf994c3b82d078f5264908bf2",
+      "scriptHash": "0851b52e9ad1376e3bf0e28bc9f8d0698e8e2b14b416ac1cc571bf4219df0be2",
       "type": "js",
       "risk": "destructive",
       "params": {
         "action": { "type": "string", "enum": ["list", "kill"], "required": false },
+        "pid":    { "type": "integer", "required": false, "description": "Numeric PID of the process to kill" },
         "name":   { "type": "string", "required": false, "description": "Process name to kill" }
       }
     },
@@ -175,7 +176,7 @@
       "description": "Lists directories, reads files, and searches the workspace. Accepts a path argument and returns structured results.",
       "trigger": ["list files", "show directory", "read file", "search workspace", "find in project", "what files"],
       "script": "workspace_navigator.js",
-      "scriptHash": "9024078677845a1484197058fb17612e1c2339a135caf25bf05bfd1be8801867",
+      "scriptHash": "ae6aea683f7cd8679db3dfe32ab21d5b7524e9d9f57f041085b51cf2e003c95b",
       "type": "js",
       "risk": "read",
       "params": {
@@ -190,12 +191,11 @@
       "description": "Securely reads and inspects text files within the approved workspace. Blocks access to binaries and external paths.",
       "trigger": ["inspect code", "read code file", "view source"],
       "script": "code_inspector.js",
-      "scriptHash": "0729023c9f1e7a85a955f02e265bdc4b83ee77db432d4943d9bb5b34e4ccfdbc",
+      "scriptHash": "0e41b84b50b18b416705a84cfbd29bb3f51bb5de3384bbae5431ecaf87563552",
       "type": "js",
       "risk": "read",
       "params": {
-        "targetPath": { "type": "string", "required": true, "description": "Relative path to the file or directory to inspect." },
-        "workspaceRoot": { "type": "string", "required": false, "description": "Optional workspace root directory. Falls back to the JARVIS install directory when omitted or invalid." }
+        "targetPath": { "type": "string", "required": true, "description": "Relative path to the file or directory to inspect." }
       }
     },
     {
@@ -204,13 +204,12 @@
       "description": "Creates a unified diff between a file's current contents and proposed new content without writing to disk.",
       "trigger": ["propose patch", "show patch", "diff file", "preview change", "suggest edit"],
       "script": "propose_patch.js",
-      "scriptHash": "081d52ac7504a483ec770603c5dfe5929b9e57788cb1b1aaab5a2428dbf131c4",
+      "scriptHash": "54acf003b0e63aa80ad3351eb7a1edf77d3ae41f641201c7a12558e84454a277",
       "type": "js",
       "risk": "read",
       "params": {
         "targetPath": { "type": "string", "required": true, "description": "Relative path to the file to patch." },
-        "newContent": { "type": "string", "required": true, "description": "The proposed new content for the file." },
-        "workspaceRoot": { "type": "string", "required": false, "description": "Optional workspace root directory. Falls back to the JARVIS install directory when omitted or invalid." }
+        "newContent": { "type": "string", "required": true, "description": "The proposed new content for the file." }
       }
     },
     {
@@ -219,23 +218,22 @@
       "description": "Applies a unified diff to a file, creating a .bak backup of the previous contents first.",
       "trigger": ["apply patch", "apply diff", "apply edit", "commit patch"],
       "script": "apply_patch.js",
-      "scriptHash": "f2a5664cce87b9fddac24756b1898b27d09eb8228ea60068d0abaee96c305b44",
+      "scriptHash": "88b2ceabe0d62bf832bb1ad1d117387e29d88fc60b1cb36d185e7d3fc309f1a2",
       "type": "js",
       "risk": "write",
       "untrusted": false,
       "params": {
         "targetPath": { "type": "string", "required": true, "description": "Relative path to the file to patch." },
-        "patch": { "type": "string", "required": true, "description": "Unified diff (patch) to apply." },
-        "workspaceRoot": { "type": "string", "required": false, "description": "Optional workspace root directory. Falls back to the JARVIS install directory when omitted or invalid." }
+        "patch": { "type": "string", "required": true, "description": "Unified diff (patch) to apply." }
       }
     },
     {
       "id": "open_app",
       "name": "Open Application",
-      "description": "Opens a local application by name (e.g. chrome, spotify, notepad, calculator, vscode, explorer, terminal)",
+      "description": "Opens a local application by name (e.g. chrome, spotify, notepad, calculator, vscode, explorer)",
       "trigger": ["open", "start", "launch"],
       "script": "open_app.js",
-      "scriptHash": "e11f968fae878c604aef6b0dfa4e7fb2f56aa85a05aabbc2b7fe0144491f6bbc",
+      "scriptHash": "b42b6eec4bc24963cfe623a4a74921424e2f82b108c433a06add428c91cf1be7",
       "type": "js",
       "risk": "write",
       "params": {
@@ -248,7 +246,7 @@
       "description": "Opens a URL in the default browser",
       "trigger": ["open url", "go to", "navigate to", "open website"],
       "script": "open_url.js",
-      "scriptHash": "10c9b8678deb86c5310ac5cca9140526800fda2436b66c528130f57ae8dad255",
+      "scriptHash": "9a76ee093f7990becc526c0f5cc6e928645fb2a2d32803f61113aa35a6093711",
       "type": "js",
       "risk": "write",
       "params": {
@@ -261,7 +259,7 @@
       "description": "Terminates a running process by name (with safety checks for critical system processes)",
       "trigger": ["close", "kill", "stop process", "terminate"],
       "script": "kill_process.js",
-      "scriptHash": "662dc46236cbf3572f1bd077c9cdc91029e2f072d0d9519053edceef5d833387",
+      "scriptHash": "1bede10221e6ebb347819926b166397c77e52bf6b7e00cd8e22e169ea2ca3a02",
       "type": "js",
       "risk": "destructive",
       "params": {
@@ -274,7 +272,7 @@
       "description": "Opens the default browser and searches the web for a query",
       "trigger": ["search the web for", "google", "bing"],
       "script": "open_search_in_browser.js",
-      "scriptHash": "0d8dc719ef7a1abb906667661b07b42e51bfdc406d08ac1057d4a7a5233a1618",
+      "scriptHash": "0b6447486c0e2a20de28fa405b8e7a42078725ba25a505fadfb0288e6bd65c07",
       "type": "js",
       "risk": "write",
       "untrusted": true,
@@ -316,7 +314,7 @@
       "description": "Scans running processes and checks their Authenticode digital signatures to identify untrusted or unsigned binaries running on the system.",
       "trigger": ["audit security", "check signatures", "scan processes", "is this safe", "security scan"],
       "script": "security_auditor.js",
-      "scriptHash": "d1578e5830e2326851f440a711e4cba19bb346a954caebe13d2549e9d581faa0",
+      "scriptHash": "ffd03b8a7b35bc09a187f971242ef8b8af781fa05f38650ed2ead2b0f5c4122b",
       "type": "js",
       "risk": "read",
       "params": {

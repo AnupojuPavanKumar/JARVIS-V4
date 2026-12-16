@@ -23,9 +23,7 @@ app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 
 const path = require('path');
 const fs = require('fs');
-const { exec, spawn, execSync } = require('child_process');
 const http = require('http');
-const https = require('https');
 const JarvisMemory = require('./memory');
 const { MemoryStore } = require('./core/memory/memory-store');
 const { Scheduler } = require('./core/scheduler/scheduler');
@@ -42,7 +40,7 @@ const { FaceModelServer } = require('./backend/face/face-model-server');
 const { createFaceVerifierSurface, FACE_VERIFIER_PARTITION } = require('./backend/face/face-verifier');
 const { createVoicePolicy } = require('./backend/voice/voice-policy');
 const { normalizeMediaTypes, decideMediaPermission } = require('./backend/voice/media-permission');
-const { getAuthStatus } = require('./backend/auth/auth-store');
+const { getAuthStatus, createPinRateLimiter } = require('./backend/auth/auth-store');
 const { createSessionState } = require('./backend/security/session-state');
 const { createCapabilityStore } = require('./backend/security/capability-store');
 const { createAuditLogStore } = require('./backend/security/audit-log-store');
@@ -1051,6 +1049,7 @@ async function registerControllersAndScheduler() {
     ipcMain,
     app,
     paths: platform.paths,
+    platform,
     mainWindowProvider,
     secAudit,
     secCheckRate,
@@ -1076,6 +1075,7 @@ async function registerControllersAndScheduler() {
     documentIndex,
     memoryStore,
     memoryStoreProvider: () => memoryStore,
+    projectRegistry,
   });
 
   // The scheduler owns run records and drives durable tasks directly. It never
@@ -1097,6 +1097,8 @@ async function registerControllersAndScheduler() {
     autoStart: false,
   });
 
+  const pinRateLimiter = createPinRateLimiter({ userDataPath: platform.paths.userData });
+
   registerFileController({
     ipcMain,
     app,
@@ -1104,6 +1106,7 @@ async function registerControllersAndScheduler() {
     mainWindowProvider,
     secAudit,
     projectRegistry,
+    auditStatus: () => auditLogStore.status(),
   });
   registerKnowledgeController({ ipcMain, app, paths: platform.paths, secAudit, secCheckRate });
   registerMemoryController({
@@ -1124,6 +1127,7 @@ async function registerControllersAndScheduler() {
     sessionState,
     faceStore: faceProfileStore,
     capabilityStore,
+    pinRateLimiter,
     auditStatus: () => auditLogStore.status(),
   });
   faceController = registerFaceController({
@@ -1141,11 +1145,13 @@ async function registerControllersAndScheduler() {
     disarmCamera: disarmFaceCamera,
     isCameraArmed: faceCameraIsArmed,
     sendRenderer,
+    pinRateLimiter,
   });
   registerSystemController({
     ipcMain,
     app,
     paths: platform.paths,
+    platform,
     mainWindowProvider,
     secAudit,
     secCheckRate,

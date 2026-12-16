@@ -481,7 +481,7 @@ function createAuditLogStore({
 
     if (head.ok) {
       if (!last) {
-        if (head.seq > 0) {
+        if (head.head.seq > 0) {
           integrity = 'truncated';
           warning = 'The audit head checkpoint is newer than the newest readable record; the log may have been truncated.';
         }
