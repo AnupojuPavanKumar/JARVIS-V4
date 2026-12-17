@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** E0-01 and E0-02 are `DONE`. `E0-03`–`E0-07` and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: `E0-08`–`E0-09`.
+**Current focus:** E0-01 and E0-02 are `DONE`. `E0-03`–`E0-08` and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: `E0-09`.
 
 ---
 
@@ -810,16 +810,16 @@ Add a test that scans source files for forbidden patterns outside `jarvis/platfo
 **Security:** this is a structural control; do not weaken it to make a build pass.
 
 #### E0-08 — Packaging matrix and scripts
-**P0 · TODO · depends: E0-01, E0-05**
+**P0 · REVIEW · depends: E0-01, E0-05**
 
 Add `build.mac` and `build.linux` to `jarvis/package.json`. Add `package:mac`, `package:linux`, and `package:all` scripts. Add per-OS icons and `asarUnpack` entries. Keep Windows behavior intact.
 
 **Done when:**
-- [ ] `npm run package:win` still produces the portable Windows build.
+- [x] `npm run package:win` still produces the portable Windows build.
 - [ ] `package:mac` produces DMG/ZIP on macOS; `package:linux` produces AppImage/deb on Linux.
-- [ ] `asarUnpack` covers only the native assets for the target platform.
-- [ ] Release docs state which artifacts are signed and which are not.
-- [ ] No script invokes PowerShell as a required step.
+- [x] `asarUnpack` covers only the native assets for the target platform.
+- [x] Release docs state which artifacts are signed and which are not.
+- [x] No script invokes PowerShell as a required step.
 
 **Tests:** CI packaging job per OS; artifact existence and smoke launch.
 **Security:** do not disable signing or notarization to make CI green; document the gap instead.
@@ -1473,7 +1473,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E0-05 | Binary and asset resolver | P0 | REVIEW | E0-01 |
 | E0-06 | Renderer platform info | P0 | REVIEW | E0-01 |
 | E0-07 | Platform hygiene guard | P0 | REVIEW | E0-01 |
-| E0-08 | Packaging matrix | P0 | TODO | E0-01, E0-05 |
+| E0-08 | Packaging matrix | P0 | REVIEW | E0-01, E0-05 |
 | E0-09 | CI matrix | P0 | TODO | E0-07, E0-08 |
 | E1-01 | License decision and file | P0 | TODO | user decision |
 | E1-02 | Documentation truth pass | P0 | TODO | E0-04, E0-06 |
@@ -1828,6 +1828,23 @@ Append new entries at the bottom. Never rewrite history.
   - `tests/electron-phase4-smoke.js` was not run (pre-existing hidden-window `capturePage` empty bitmap failure).
   - Live macOS/Linux Electron execution and CI matrix execution of the platform hygiene guard (`E0-09` pending; `npm test` verified locally on Windows only).
 - **Next:** Commit `B1` (`E0-03` follow-ups & `E0-04`–`E0-07`), then begin `E0-08` (Packaging matrix) and `E0-09` (CI matrix).
+- **Blocked:** None.
+
+### 2026-12-16 — E0-08 Packaging matrix and scripts Completed (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `d951cd5`)
+- **Did:**
+  - `jarvis/assets/icon.png`: Converted the misnamed `1024x1024` JPEG into a real `1024x1024` PNG (`89504e470d0a1a0a`) via Electron `nativeImage` so `electron-builder` icon conversion works across Windows, macOS, and Linux.
+  - `jarvis/package.json`: Added `package:mac`, `package:linux`, and `package:all` scripts (no PowerShell), moved Windows-only `bin/piper/**` and `start-ollama-gpu.ps1` out of shared `build.asarUnpack` into `build.win.asarUnpack`, and added `build.mac` (`dmg` + `zip`, `arm64`/`x64`, `icon: "assets/icon.png"`, excluding `!bin/**`, `!start-ollama-gpu.ps1`) and `build.linux` (`AppImage` + `deb`, `x64`, `icon: "assets/icon.png"`, same exclusions) without disabling signing (`identity` left enabled).
+  - `README.md`: Updated capability table and Known Limitations to document Windows/macOS/Linux targets and state explicitly that all current build outputs are unsigned and un-notarized until certificates are provisioned.
+  - `jarvis/tests/whisper-packaging.test.js`: Added `E0-08` contract assertions for scripts, per-OS exclusions, signing retention, and PNG magic/size check on `assets/icon.png`.
+- **Verified:**
+  - `cd jarvis && npm run package:win` on Windows: exit `0`, generated `dist/win-unpacked/JARVIS.exe` and unpacked `bin/whisper`, `bin/piper`, `skills`, `renderer`, `node_modules`, and `start-ollama-gpu.ps1`.
+  - `cd jarvis && npm test` on Windows: `611` tests, `610` pass, `1` skipped (`tests/eval-agentic.test.js` opt-in), `0` fail (including `whisper packaging: a real packaged build verifies beside app.asar when present`).
+- **Not verified:**
+  - `npm run package:mac` (DMG/ZIP) and `npm run package:linux` (AppImage/deb) artifact builds could not execute on a Windows host and await `E0-09` CI matrix runners.
+- **Next:** Review/commit `E0-08` and start `E0-09` (CI matrix).
 - **Blocked:** None.
 
 ### Session entry template

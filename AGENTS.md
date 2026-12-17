@@ -114,6 +114,6 @@ Blocked:
 
 ## Current focus
 
-**E0-01 and E0-02 are `DONE`. `E0-03`–`E0-07` and Sprint 1 security remediation (`S1-01`–`S1-09`) are `REVIEW`.** Next up: `E0-08`..`E0-09`.
+**E0-01 and E0-02 are `DONE`. `E0-03`–`E0-08` and Sprint 1 security remediation (`S1-01`–`S1-09`) are `REVIEW`.** Next up: `E0-09`.
 
 If `TASKS.md` and this file disagree, `TASKS.md` wins. Fix this file in the same change.

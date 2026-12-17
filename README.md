@@ -23,6 +23,7 @@ The core chat, memory, task state, and tool execution stay on your machine. Olla
 | Local face unlock | Available; Human/TFJS/WebGL, PIN fallback |
 | Background presence / auto-start | Windows, macOS, and Linux (XDG) |
 | Portable Windows build | `JARVIS.exe` via `npm run package:win` |
+| Packaging scripts (`win`/`mac`/`linux`) | `package:win` verified; `package:mac` (DMG/ZIP) & `package:linux` (AppImage/deb) configured (unsigned) |
 | Fully local voice loop | Available; opt-in local Whisper/VAD with barge-in |
 | Signed installers, auto-update, cross-device sync | Not implemented yet |
 
@@ -265,7 +266,7 @@ Current local verification (2026-10-24):
 - **Integrations:** Calendar, email, contacts, tasks, notes, and messaging are fixture-only. Real OAuth connectors, smart-home control, and external write sandboxes are future work.
 - **Documents:** The index is text-only. PDF/OCR and office-document parsing are not implemented; retrieval is lexical rather than embedding-based.
 - **Face unlock:** The engine is Human/TFJS/WebGL, not a strict native ONNX pipeline. Real-camera enrollment, unlock, tray-reopen locking, PIN fallback, and physical camera shutdown have been confirmed on the target hardware. Face unlock is convenience security for the JARVIS session, not Windows account security.
-- **Packaging:** A portable unsigned `JARVIS.exe` build is available. Signed installers, auto-update with rollback, crash reporting, and backup/restore are not implemented. In development, `npm start` still appears as Electron in Task Manager.
+- **Packaging & signing:** Windows portable `JARVIS.exe` (`npm run package:win`) is verified locally; macOS (`npm run package:mac` -> DMG/ZIP) and Linux (`npm run package:linux` -> AppImage/deb) targets are configured in `jarvis/package.json` but unverified in native macOS/Linux builds until CI (`E0-09`). All current artifacts (Windows portable/NSIS, macOS DMG/ZIP, Linux AppImage/deb) are **unsigned and un-notarized** because no Authenticode or Apple Developer ID / notarization certificates are provisioned; code signing is left enabled in config (`identity` is not disabled) and auto-update/rollback, crash reporting, and backup/restore are not implemented. In development, `npm start` still appears as Electron in Task Manager.
 - **Cross-device:** Task/memory sync, handoff, and end-to-end encrypted personal data are not implemented.
 - **Auto-start:** Windows login-item registration, readback, and sign-out/sign-in auto-start were verified end-to-end on 2026-10-21. Linux XDG (`~/.config/autostart/jarvis.desktop`) and macOS login-item adapters are implemented and unit-tested; a live sign-out/sign-in check on macOS/Linux is still pending, and an OS service/launch-agent mode is not implemented.
 - **Real-model reliability:** The `two-step-tools` eval still shows one-tool sequencing. Enabling the planner or using a stronger model may improve this, but the current no-planner FAST path is retained as an honest measurement.

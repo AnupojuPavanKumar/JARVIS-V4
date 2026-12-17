@@ -68,6 +68,37 @@ test('whisper packaging: electron-builder unpacks the sidecar beside app.asar', 
   );
 });
 
+test('E0-08 packaging matrix configures win/mac/linux targets, per-OS exclusions, and valid PNG icon without disabling signing', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  for (const scriptName of ['package:win', 'package:mac', 'package:linux', 'package:all']) {
+    assert.equal(typeof pkg.scripts[scriptName], 'string', `missing script: ${scriptName}`);
+    assert.doesNotMatch(pkg.scripts[scriptName], /powershell/i);
+  }
+
+  assert.ok(pkg.build.win.asarUnpack.includes('bin/piper/**'));
+  assert.ok(pkg.build.win.asarUnpack.includes('start-ollama-gpu.ps1'));
+  assert.equal(pkg.build.asarUnpack.includes('start-ollama-gpu.ps1'), false);
+
+  const macTargets = pkg.build.mac.target.map(t => (typeof t === 'string' ? t : t.target));
+  assert.ok(macTargets.includes('dmg'));
+  assert.ok(macTargets.includes('zip'));
+  assert.notEqual(pkg.build.mac.identity, null);
+  assert.ok(pkg.build.mac.files.includes('!bin/**'));
+  assert.ok(pkg.build.mac.files.includes('!start-ollama-gpu.ps1'));
+  assert.equal(pkg.build.mac.asarUnpack, undefined);
+
+  const linuxTargets = pkg.build.linux.target.map(t => (typeof t === 'string' ? t : t.target));
+  assert.ok(linuxTargets.includes('AppImage'));
+  assert.ok(linuxTargets.includes('deb'));
+  assert.ok(pkg.build.linux.files.includes('!bin/**'));
+  assert.ok(pkg.build.linux.files.includes('!start-ollama-gpu.ps1'));
+  assert.equal(pkg.build.linux.asarUnpack, undefined);
+
+  const iconBuf = fs.readFileSync(path.join(root, 'assets', 'icon.png'));
+  assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.ok(iconBuf.readUInt32BE(16) >= 512 && iconBuf.readUInt32BE(20) >= 512);
+});
+
 test('whisper packaging: the app never falls back to Python or a cloud service', () => {
   const controller = fs.readFileSync(
     path.join(root, 'backend', 'controllers', 'AIController.js'),
