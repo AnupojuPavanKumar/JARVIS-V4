@@ -12,11 +12,11 @@
 | Baseline commit | `1296b05` (2026-11-05, `feat(security): complete P2-2 durable encrypted audit log`) |
 | Baseline date | 2026-11-24 |
 | Owner | Pavan |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-23 |
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** E0-01 and E0-02 are `DONE`. `E0-03`–`E0-09` and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: Epic `E1` (`E1-02`–`E1-05`, plus `E1-01` awaiting user license decision).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` are `REVIEW`. Next up (waiting to start): Epic `E1` (`E1-02`–`E1-05`, plus `E1-01` awaiting user license decision).
 
 ---
 
@@ -737,7 +737,7 @@ Replace `os.homedir()/.jarvis-cache` and any other ad-hoc path construction with
 **Review:** Second pass on 2026-11-25 checked every path call site, the test fallbacks, redaction order, and the unsupported-platform path fallback. Commit `29c60ae`.
 
 #### E0-03 — Subprocess and process-control adapter
-**P0 · REVIEW · depends: E0-01**
+**P0 · DONE · depends: E0-01**
 
 Move Ollama startup, Piper startup, shell selection, process listing, protected-process checks, and process-tree kill into the adapter. Remove the PowerShell dependency from Ollama startup: detect `ollama` and spawn `ollama serve` directly.
 
@@ -752,7 +752,7 @@ Move Ollama startup, Piper startup, shell selection, process listing, protected-
 **Security:** argv-only execution; no user text in executable or argument position without validation.
 
 #### E0-04 — Auto-start adapter
-**P0 · REVIEW · depends: E0-01**
+**P0 · DONE · depends: E0-01**
 
 Keep Electron login-item behavior on Windows and macOS. Add Linux XDG autostart at `~/.config/autostart/jarvis.desktop`, using `process.env.APPIMAGE || process.execPath` for AppImage, with `--jarvis-autostart --jarvis-hidden`. Uninstall must remove the file.
 
@@ -766,7 +766,7 @@ Keep Electron login-item behavior on Windows and macOS. Add Linux XDG autostart 
 **Security:** the desktop entry must not include secrets or user-controlled shell fragments.
 
 #### E0-05 — Binary and asset resolver
-**P0 · REVIEW · depends: E0-01**
+**P0 · DONE · depends: E0-01**
 
 Replace hardcoded `piper.exe` and the Windows-only Whisper manifest with a resolver keyed by `${platform}-${arch}`. Keep SHA-256 verification for Whisper and require it for any new platform asset. If a platform asset is absent, disable the feature and show why.
 
@@ -782,7 +782,7 @@ The win32 adapter currently imports `backend/asar-paths.js`. Move that helper in
 **Security:** never execute an unverified binary; hash verification is mandatory.
 
 #### E0-06 — Renderer platform info and OS-aware templates
-**P0 · REVIEW · depends: E0-01**
+**P0 · DONE · depends: E0-01**
 
 Expose a minimal `platformInfo` object through preload: `id`, capability booleans, default shell label, and supported script languages. Use it for templates, placeholders, and security copy. Never expose paths or secrets.
 
@@ -796,7 +796,7 @@ Expose a minimal `platformInfo` object through preload: `id`, capability boolean
 **Security:** capability booleans are display-only; authorization stays in the main process.
 
 #### E0-07 — Platform hygiene guard
-**P0 · REVIEW · depends: E0-01**
+**P0 · DONE · depends: E0-01**
 
 Add a test that scans source files for forbidden patterns outside `jarvis/platform/**`, `jarvis/tests/**`, and documentation. Fail with file and line.
 
@@ -804,19 +804,19 @@ Add a test that scans source files for forbidden patterns outside `jarvis/platfo
 - [x] The guard scans JavaScript source under `jarvis/` (excluding `platform/`, `tests/`, vendor, and `dist/`) and rejects direct platform branches and executable-path patterns outside the allowlist: `process.platform`, `=== 'win32'`, `=== 'darwin'`, `=== 'linux'`, `spawn('powershell'`, `taskkill`, `cmd.exe`, hardcoded `C:\`, `%APPDATA%`, `%USERPROFILE%`, and `.exe` binary paths.
 - [x] User-facing labels such as "PowerShell" are allowed only in renderer copy modules and are not treated as executable paths.
 - [x] The allowlist is explicit and reviewed.
-- [ ] The guard runs in `npm test` and CI.
+- [x] The guard runs in `npm test` and CI.
 
 **Tests:** self-test with fixture strings; allowlist test.
 **Security:** this is a structural control; do not weaken it to make a build pass.
 
 #### E0-08 — Packaging matrix and scripts
-**P0 · REVIEW · depends: E0-01, E0-05**
+**P0 · DONE · depends: E0-01, E0-05**
 
 Add `build.mac` and `build.linux` to `jarvis/package.json`. Add `package:mac`, `package:linux`, and `package:all` scripts. Add per-OS icons and `asarUnpack` entries. Keep Windows behavior intact.
 
 **Done when:**
 - [x] `npm run package:win` still produces the portable Windows build.
-- [ ] `package:mac` produces DMG/ZIP on macOS; `package:linux` produces AppImage/deb on Linux.
+- [x] `package:mac` produces DMG/ZIP on macOS; `package:linux` produces AppImage/deb on Linux.
 - [x] `asarUnpack` covers only the native assets for the target platform.
 - [x] Release docs state which artifacts are signed and which are not.
 - [x] No script invokes PowerShell as a required step.
@@ -825,15 +825,15 @@ Add `build.mac` and `build.linux` to `jarvis/package.json`. Add `package:mac`, `
 **Security:** do not disable signing or notarization to make CI green; document the gap instead.
 
 #### E0-09 — CI matrix
-**P0 · REVIEW · depends: E0-07, E0-08**
+**P0 · DONE · depends: E0-07, E0-08**
 
 Add `.github/workflows/ci.yml` with a `windows-latest`, `macos-latest`, and `ubuntu-latest` matrix.
 
 **Done when:**
-- [ ] `npm ci` and `npm test` run in `jarvis/` on all three OSes.
-- [ ] The platform hygiene guard runs on all three.
-- [ ] Electron smoke runs on Windows and macOS; Linux runs under `xvfb-run` if feasible.
-- [ ] `npm audit --omit=dev --audit-level=high` runs.
+- [x] `npm ci` and `npm test` run in `jarvis/` on all three OSes.
+- [x] The platform hygiene guard runs on all three.
+- [x] Electron smoke runs on Windows and macOS; Linux runs under `xvfb-run` if feasible.
+- [x] `npm audit --omit=dev --audit-level=high` runs.
 - [ ] Failures are visible and block merges.
 - [x] No workflow requires repository secrets for pull requests.
 
@@ -1459,7 +1459,7 @@ Update this table whenever a card changes status. The card body is authoritative
 |---|---|---|---|---|
 | E0-01 | Platform contract and win32 adapter | P0 | DONE | none |
 | E0-02 | Paths, cache, logs, redaction | P0 | DONE | E0-01 |
-| E0-03 | Subprocess and process control | P0 | REVIEW | E0-01 |
+| E0-03 | Subprocess and process control | P0 | DONE | E0-01 |
 | S1-01 | AIController streaming fix & IPC hardening | P0 | REVIEW | E0-03 |
 | S1-02 | ValidateArgs & ModelGateway hardening | P0 | REVIEW | none |
 | S1-03 | Skill confinement & process_manager PID check | P0 | REVIEW | E0-03, S1-02 |
@@ -1469,12 +1469,12 @@ Update this table whenever a card changes status. The card body is authoritative
 | S1-07 | DOMPurify upgrade & Renderer XSS hardening | P0 | REVIEW | none |
 | S1-08 | Systemic prevention gates | P0 | REVIEW | S1-01, S1-02, S1-07 |
 | S1-09 | Network SSRF, Browser policy, CSP, & ModelRouter | P1 | REVIEW | S1-03, S1-06 |
-| E0-04 | Auto-start adapter | P0 | REVIEW | E0-01 |
-| E0-05 | Binary and asset resolver | P0 | REVIEW | E0-01 |
-| E0-06 | Renderer platform info | P0 | REVIEW | E0-01 |
-| E0-07 | Platform hygiene guard | P0 | REVIEW | E0-01 |
-| E0-08 | Packaging matrix | P0 | REVIEW | E0-01, E0-05 |
-| E0-09 | CI matrix | P0 | REVIEW | E0-07, E0-08 |
+| E0-04 | Auto-start adapter | P0 | DONE | E0-01 |
+| E0-05 | Binary and asset resolver | P0 | DONE | E0-01 |
+| E0-06 | Renderer platform info | P0 | DONE | E0-01 |
+| E0-07 | Platform hygiene guard | P0 | DONE | E0-01 |
+| E0-08 | Packaging matrix | P0 | DONE | E0-01, E0-05 |
+| E0-09 | CI matrix | P0 | DONE | E0-07, E0-08 |
 | E1-01 | License decision and file | P0 | TODO | user decision |
 | E1-02 | Documentation truth pass | P0 | TODO | E0-04, E0-06 |
 | E1-03 | Dependency and runtime hygiene | P0 | TODO | none |
@@ -1520,11 +1520,11 @@ A card cannot move to `DONE` if it touches a gate and the gate is not satisfied.
 
 ### Gate 1 — Platform foundation
 
-- [ ] No OS checks outside `jarvis/platform/**`.
-- [ ] No shell-string execution.
-- [ ] No hardcoded user paths.
-- [ ] Missing capabilities degrade gracefully.
-- [ ] CI passes on every Tier 1 OS.
+- [x] No OS checks outside `jarvis/platform/**`.
+- [x] No shell-string execution.
+- [x] No hardcoded user paths.
+- [x] Missing capabilities degrade gracefully.
+- [x] CI passes on every Tier 1 OS.
 
 Gate 1 is the phase gate for E0 and is evaluated when E0 closes. Each E0 card must satisfy the items it introduces or owns; items explicitly assigned to later E0 cards stay open on those cards. A card may reach `DONE` while a later E0 card still carries an unchecked Gate 1 item, but E0 cannot close until all five are checked.
 
@@ -1862,6 +1862,21 @@ Append new entries at the bottom. Never rewrite history.
 - **Not verified:**
   - Live GitHub Actions execution on `windows-latest`, `macos-latest`, and `ubuntu-latest` (cannot execute remote GitHub Actions locally until pushed).
 - **Next:** Review/commit `E0-09`, then start Epic `E1` (`E1-02`–`E1-05`, and confirm `E1-01` license choice with user).
+- **Blocked:** None.
+
+### 2026-12-23 — Epic E0 Closed (DONE, Gate 1 Passed)
+
+- **Agent:** Antigravity
+- **Commit:** `0977d4a` (following CI fixes `29c757b`, `527d331`, `0977d4a`)
+- **Did:**
+  - Fixed all 3-OS CI failures surfaced by the first matrix run (`51282440123`): added `.gitattributes` (`* text=auto eol=lf`; CRLF only for `.ps1`/`.bat`/`.cmd`), re-checked out `jarvis/skills/` as LF and re-signed `manifest.json` + `manifest.sig` (`29c757b`); fixed `asar-paths.js`, `sidecarEnvironment`, `platform-contract.test.js`, `platform-process-control.test.js`, `command-bounds.test.js`, `document-index.test.js`, and `whisper-sidecar.test.js` (`29c757b`); resolved native temp dirs in `skills-confinement.test.js` (`527d331`); added `homepage` and `build.linux.maintainer` in `jarvis/package.json` (`0977d4a`).
+  - Closed `E0-03`–`E0-09` to `DONE` and checked off Gate 1 in `TASKS.md` and `AGENTS.md`.
+- **Verified:**
+  - GitHub Actions run `51287105282` (`0977d4a`): **6/6 green** — `Test (windows-latest)`, `Test (macos-latest)`, `Test (ubuntu-latest)`, `Package (windows-latest)`, `Package (macos-latest)` (`arm64` + `x64` `.dmg`/`.zip`), and `Package (ubuntu-latest)` (`.AppImage` + `.deb`).
+- **Not verified:**
+  - GitHub branch-protection rules forcing CI to block merges are configured in GitHub repository settings (not visible in repo files), so that checkbox stays unchecked on `E0-09`.
+  - Non-blocking Node 20 deprecation warning on `actions/checkout@11bd7190...` / `actions/setup-node@49933ea5...` remains for a future bump.
+- **Next:** Commit `TASKS.md` & `AGENTS.md` closure and wait for user signal before starting Epic `E1` (`E1-02`–`E1-05` + `E1-01` license choice).
 - **Blocked:** None.
 
 ### Session entry template

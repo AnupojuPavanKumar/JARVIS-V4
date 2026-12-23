@@ -114,6 +114,6 @@ Blocked:
 
 ## Current focus
 
-**E0-01 and E0-02 are `DONE`. `E0-03`–`E0-09` and Sprint 1 security remediation (`S1-01`–`S1-09`) are `REVIEW`.** Next up: `E1-02`–`E1-05` (and user decision on `E1-01`).
+**Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on CI run `51287105282`). `S1-01`–`S1-09` are `REVIEW`.** Next up: `E1-02`–`E1-05` (and user decision on `E1-01`).
 
 If `TASKS.md` and this file disagree, `TASKS.md` wins. Fix this file in the same change.
