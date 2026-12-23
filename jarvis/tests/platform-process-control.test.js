@@ -274,7 +274,7 @@ test('E0-03 unknown hosts fail closed instead of guessing process commands', asy
 test('E0-03 the kill_process skill refuses protected names without spawning anything', async () => {
   const script = path.join(__dirname, '..', 'skills', 'kill_process.js');
   const stdout = await new Promise((resolve, reject) => {
-    execFile(process.execPath, [script, JSON.stringify({ name: 'lsass.exe' })], {
+    execFile(process.execPath, [script, JSON.stringify({ name: 'node' })], {
       timeout: 10000,
     }, (error, out) => {
       if (error) reject(error);

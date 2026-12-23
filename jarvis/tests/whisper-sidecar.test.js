@@ -316,12 +316,12 @@ test('whisper sidecar: environment construction is explicit and platform aware',
     'D:\\JARVIS\\bin\\whisper\\whisper-cli.exe'
   );
   assert.equal(windows.SystemRoot, 'D:\\Windows');
-  assert.equal(windows.PATH, ['D:\\JARVIS\\bin\\whisper', 'D:\\Windows\\System32', 'D:\\Windows'].join(path.delimiter));
+  assert.equal(windows.PATH, ['D:\\JARVIS\\bin\\whisper', 'D:\\Windows\\System32', 'D:\\Windows'].join(path.win32.delimiter));
   assert.equal(windows.SECRET_TOKEN, undefined);
   assert.equal(windows.PATH.includes('C:\\evil'), false);
 
   const posix = sidecarEnvironment({ HOME: '/home/jarvis', SECRET_TOKEN: 'x' }, 'linux', '/opt/jarvis/whisper-cli');
-  assert.equal(posix.PATH, ['/opt/jarvis', '/usr/local/bin', '/usr/bin', '/bin'].join(path.delimiter));
+  assert.equal(posix.PATH, ['/opt/jarvis', '/usr/local/bin', '/usr/bin', '/bin'].join(path.posix.delimiter));
   assert.equal(posix.HOME, '/home/jarvis');
   assert.equal(posix.SECRET_TOKEN, undefined);
 });

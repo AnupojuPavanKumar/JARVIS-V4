@@ -23,7 +23,7 @@ const {
 
 function createAdapter({
   appFixture = createFakeApp(),
-  processHandle = { platform: 'win32', execPath: path.join('C:', 'JARVIS.exe'), env: {} },
+  processHandle = { platform: 'win32', arch: 'x64', execPath: path.join('C:', 'JARVIS.exe'), env: {} },
   osHandle = { homedir: () => path.join('C:', 'Users', 'Test'), platform: () => 'win32' },
   safeStorage = createFakeSafeStorage(),
   shell = createFakeShell(),
@@ -268,24 +268,21 @@ test('platform contract: bundled binaries resolve only when the file exists', ()
 });
 
 test('platform contract: ollama resolves from PATH when present', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-platform-ollama-'));
-  try {
-    const appFixture = createFakeApp({ appPath: directory });
-    const ollama = path.join(directory, 'ollama.exe');
-    fs.writeFileSync(ollama, '');
-
-    const adapter = createAdapter({
-      appFixture,
-      processHandle: {
-        platform: 'win32',
-        execPath: path.join('C:', 'JARVIS.exe'),
-        env: { PATH: directory },
+  const { createPathResolver } = require('../platform/binaries');
+  const ollama = 'C:\\tools\\ollama.exe';
+  const resolver = createPathResolver({
+    platformId: 'win32',
+    arch: 'x64',
+    env: { PATH: 'C:\\tools' },
+    pathImpl: path.win32,
+    fsImpl: {
+      statSync: target => {
+        if (target === ollama) return { isFile: () => true };
+        throw new Error('ENOENT');
       },
-    });
-    assert.equal(adapter.binaries.resolve('ollama'), ollama);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
+    },
+  });
+  assert.equal(resolver.resolve('ollama'), ollama);
 });
 
 test('platform contract: binaries.verify checks presence, size, and hash', async () => {

@@ -76,7 +76,8 @@ test('reindex refreshes changed files and removeFolder deletes only its document
     assert.match(refreshed.citations[0].path, /a\.md/);
 
     const stats = await index.stats();
-    await index.removeFolder(stats.folders.find(folder => folder.path === fs.realpathSync(first)).id);
+    const firstReal = await fs.promises.realpath(first);
+    await index.removeFolder(stats.folders.find(folder => folder.path === firstReal).id);
     const remaining = await index.stats();
     assert.equal(remaining.documentCount, 1);
     assert.equal(remaining.folders.length, 1);

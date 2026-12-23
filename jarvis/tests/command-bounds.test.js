@@ -146,7 +146,7 @@ test('P1-3: raw, traversing, absolute, and stale-token working directories are r
 
 test('P1-3: project token binds commands to the project root and approved subdirectories', async t => {
   const h = harness();
-  const root = makeProject();
+  const root = fs.realpathSync.native(makeProject());
   t.after(() => cleanup(h.userData, root));
 
   const record = h.projectRegistry.open(root);
@@ -336,7 +336,7 @@ test('P1-3: command type, length, quoting, and timeout are validated before exec
 
 test('P1-3: locked sessions cannot execute commands even with a live project token', async t => {
   const h = harness();
-  const root = makeProject();
+  const root = fs.realpathSync.native(makeProject());
   t.after(() => cleanup(h.userData, root));
 
   const record = h.projectRegistry.open(root);

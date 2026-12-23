@@ -36,16 +36,17 @@ function resolvePlatformArchKey(platformId = process.platform, arch = process.ar
 
 function sidecarEnvironment(source = process.env, platformId = process.platform, executablePath = '') {
   const env = {};
-  const executableDir = executablePath ? path.dirname(executablePath) : '';
+  const pathImpl = platformId === 'win32' ? path.win32 : path.posix;
+  const executableDir = executablePath ? pathImpl.dirname(executablePath) : '';
   if (platformId === 'win32') {
     const systemRoot = source.SystemRoot || source.WINDIR || 'C:\\Windows';
     env.SystemRoot = systemRoot;
     env.WINDIR = systemRoot;
     env.PATH = [
       executableDir,
-      path.join(systemRoot, 'System32'),
+      pathImpl.join(systemRoot, 'System32'),
       systemRoot,
-    ].filter(Boolean).join(path.delimiter);
+    ].filter(Boolean).join(pathImpl.delimiter);
     if (source.TEMP) env.TEMP = source.TEMP;
     if (source.TMP) env.TMP = source.TMP;
     return env;
@@ -53,7 +54,7 @@ function sidecarEnvironment(source = process.env, platformId = process.platform,
 
   env.PATH = [executableDir, '/usr/local/bin', '/usr/bin', '/bin']
     .filter(Boolean)
-    .join(path.delimiter);
+    .join(pathImpl.delimiter);
   if (source.HOME) env.HOME = source.HOME;
   if (source.TMPDIR) env.TMPDIR = source.TMPDIR;
   return env;

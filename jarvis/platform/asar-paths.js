@@ -27,7 +27,9 @@ function unpackedPath(value, sep = path.sep) {
  */
 function appAssetPath(appPath, ...segments) {
   if (typeof appPath !== 'string' || appPath.length === 0) return '';
-  const pathImpl = appPath.startsWith('/') && !appPath.startsWith('//') ? path.posix : path;
+  const pathImpl = appPath.startsWith('/') && !appPath.startsWith('//')
+    ? path.posix
+    : (/^[A-Za-z]:\\/.test(appPath) ? path.win32 : path);
   const parts = segments
     .flat()
     .filter(part => typeof part === 'string' && part.length > 0);
