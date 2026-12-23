@@ -90,6 +90,10 @@ test('E0-08 packaging matrix configures win/mac/linux targets, per-OS exclusions
   const linuxTargets = pkg.build.linux.target.map(t => (typeof t === 'string' ? t : t.target));
   assert.ok(linuxTargets.includes('AppImage'));
   assert.ok(linuxTargets.includes('deb'));
+  assert.equal(typeof pkg.homepage, 'string');
+  assert.ok(pkg.homepage.length > 0);
+  assert.equal(typeof pkg.build.linux.maintainer, 'string');
+  assert.ok(pkg.build.linux.maintainer.includes('@'));
   assert.ok(pkg.build.linux.files.includes('!bin/**'));
   assert.ok(pkg.build.linux.files.includes('!start-ollama-gpu.ps1'));
   assert.equal(pkg.build.linux.asarUnpack, undefined);
