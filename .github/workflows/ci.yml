@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    defaults:
+      run:
+        working-directory: jarvis
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: jarvis/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit, security, and contract tests
+        run: npm test
+
+      - name: Run platform hygiene guard
+        run: node --test tests/hygiene-guards.test.js
+
+      - name: Run Phase 3 deterministic eval gate
+        run: npm run eval:phase3
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Run Electron smoke tests (Windows & macOS)
+        if: matrix.os != 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset ELECTRON_RUN_AS_NODE
+          for smoke in \
+            tests/electron-renderer-smoke.js \
+            tests/electron-agent-smoke.js \
+            tests/electron-phase1-smoke.js \
+            tests/electron-phase2-smoke.js \
+            tests/electron-main-smoke.js \
+            tests/electron-face-verifier-smoke.js
+          do
+            echo "=== $smoke ==="
+            node ./node_modules/electron/cli.js "$smoke"
+          done
+
+      - name: Run Electron smoke tests under Xvfb (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          unset ELECTRON_RUN_AS_NODE
+          # Headless Linux runners lack a keyring for electron-main-smoke safeStorage;
+          # run the five keyring-independent Electron smoke suites under Xvfb.
+          for smoke in \
+            tests/electron-renderer-smoke.js \
+            tests/electron-agent-smoke.js \
+            tests/electron-phase1-smoke.js \
+            tests/electron-phase2-smoke.js \
+            tests/electron-face-verifier-smoke.js
+          do
+            echo "=== $smoke ==="
+            xvfb-run -a node ./node_modules/electron/cli.js --no-sandbox "$smoke"
+          done
+
+  package:
+    name: Package (${{ matrix.os }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    defaults:
+      run:
+        working-directory: jarvis
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: jarvis/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Package Windows build and verify artifact
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run package:win
+          test -f dist/win-unpacked/JARVIS.exe
+
+      - name: Package macOS build and verify artifacts
+        if: matrix.os == 'macos-latest'
+        run: |
+          set -euo pipefail
+          npm run package:mac
+          ls -la dist/*.dmg dist/*.zip
+
+      - name: Package Linux build and verify artifacts
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          npm run package:linux
+          ls -la dist/*.AppImage dist/*.deb

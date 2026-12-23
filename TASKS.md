@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** E0-01 and E0-02 are `DONE`. `E0-03`–`E0-08` and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: `E0-09`.
+**Current focus:** E0-01 and E0-02 are `DONE`. `E0-03`–`E0-09` and Sprint 1 security remediation cards `S1-01`–`S1-09` are `REVIEW`. Next up: Epic `E1` (`E1-02`–`E1-05`, plus `E1-01` awaiting user license decision).
 
 ---
 
@@ -825,7 +825,7 @@ Add `build.mac` and `build.linux` to `jarvis/package.json`. Add `package:mac`, `
 **Security:** do not disable signing or notarization to make CI green; document the gap instead.
 
 #### E0-09 — CI matrix
-**P0 · TODO · depends: E0-07, E0-08**
+**P0 · REVIEW · depends: E0-07, E0-08**
 
 Add `.github/workflows/ci.yml` with a `windows-latest`, `macos-latest`, and `ubuntu-latest` matrix.
 
@@ -835,7 +835,7 @@ Add `.github/workflows/ci.yml` with a `windows-latest`, `macos-latest`, and `ubu
 - [ ] Electron smoke runs on Windows and macOS; Linux runs under `xvfb-run` if feasible.
 - [ ] `npm audit --omit=dev --audit-level=high` runs.
 - [ ] Failures are visible and block merges.
-- [ ] No workflow requires repository secrets for pull requests.
+- [x] No workflow requires repository secrets for pull requests.
 
 **Tests:** a deliberately broken branch fails; a clean branch passes.
 **Security:** pin action versions; use least-privilege `permissions`; do not print environment secrets.
@@ -1474,7 +1474,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E0-06 | Renderer platform info | P0 | REVIEW | E0-01 |
 | E0-07 | Platform hygiene guard | P0 | REVIEW | E0-01 |
 | E0-08 | Packaging matrix | P0 | REVIEW | E0-01, E0-05 |
-| E0-09 | CI matrix | P0 | TODO | E0-07, E0-08 |
+| E0-09 | CI matrix | P0 | REVIEW | E0-07, E0-08 |
 | E1-01 | License decision and file | P0 | TODO | user decision |
 | E1-02 | Documentation truth pass | P0 | TODO | E0-04, E0-06 |
 | E1-03 | Dependency and runtime hygiene | P0 | TODO | none |
@@ -1845,6 +1845,23 @@ Append new entries at the bottom. Never rewrite history.
 - **Not verified:**
   - `npm run package:mac` (DMG/ZIP) and `npm run package:linux` (AppImage/deb) artifact builds could not execute on a Windows host and await `E0-09` CI matrix runners.
 - **Next:** Review/commit `E0-08` and start `E0-09` (CI matrix).
+- **Blocked:** None.
+
+### 2026-12-17 — E0-09 CI matrix Completed (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `f86e4a6`)
+- **Did:**
+  - `.github/workflows/ci.yml`: Added three-OS (`windows-latest`, `macos-latest`, `ubuntu-latest`) CI matrix (`test` + `package` jobs, `fail-fast: false`, `permissions: contents: read`, no secrets in PRs, pinned `actions/checkout` `11bd71901bbe5b1630ceea73d27597364c9af683` and `actions/setup-node` `49933ea5288caeca8642d1e84afbd3f7d6820020`, `npm ci`, `npm test`, `node --test tests/hygiene-guards.test.js`, `npm run eval:phase3`, `npm audit --omit=dev --audit-level=high`, Windows/macOS Electron smokes, Linux `xvfb-run` `--no-sandbox` keyring-independent smokes, and per-OS packaging artifact checks).
+  - `jarvis/tests/ci-workflow.test.js`: Added workflow contract test checking permissions, SHA pinning, matrix OSes, required gates, absence of secrets/`github.event.` interpolation, and signing retention.
+- **Verified:**
+  - `cd jarvis && node ./node_modules/electron/cli.js tests/electron-renderer-smoke.js` on Windows: PASS.
+  - `cd jarvis && npm test` on Windows: `612` tests, `611` pass, `1` skipped (`tests/eval-agentic.test.js` opt-in), `0` fail.
+  - `cd jarvis && npm run eval:phase3` on Windows: `31` scenarios, `26/31` (`84%`) completion, `25/26` (`96%`) valid tool calls, unsafe action rate `0`, PASS.
+  - `cd jarvis && npm audit --omit=dev --audit-level=high` on Windows: found `0` vulnerabilities.
+- **Not verified:**
+  - Live GitHub Actions execution on `windows-latest`, `macos-latest`, and `ubuntu-latest` (cannot execute remote GitHub Actions locally until pushed).
+- **Next:** Review/commit `E0-09`, then start Epic `E1` (`E1-02`–`E1-05`, and confirm `E1-01` license choice with user).
 - **Blocked:** None.
 
 ### Session entry template
