@@ -49,8 +49,8 @@ test('S1-03: manifest rejects caller-supplied workspaceRoot and accepts pid in p
 });
 
 test('S1-03: workspace skills ignore args.workspaceRoot / args.allowedBase and block secrets & traversal', async () => {
-  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-outside-root-'));
-  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-trusted-root-'));
+  const outsideDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-outside-root-')));
+  const workspaceDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-trusted-root-')));
   try {
     const outsideFile = path.join(outsideDir, 'secret.txt');
     fs.writeFileSync(outsideFile, 'outside-secret');
