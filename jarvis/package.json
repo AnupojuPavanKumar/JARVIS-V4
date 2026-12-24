@@ -31,6 +31,9 @@
   "homepage": "https://github.com/AnupojuPavanKumar/JARVIS-V4",
   "author": "JARVIS Systems",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "dependencies": {
     "@vladmandic/human": "3.3.6",
     "diff": "^9.0.0",

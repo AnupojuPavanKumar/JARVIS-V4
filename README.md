@@ -4,7 +4,7 @@ JARVIS-V4 is a local-first desktop AI assistant built with Electron and Ollama. 
 
 The core chat, memory, task state, and tool execution stay on your machine. Ollama provides the language model; no cloud model is required.
 
-> **Current status:** Phases 1-4 are implemented and verified within their documented scope. Phase 5B background presence, local face unlock, Phase 5A local voice, and a portable Windows build are implemented and validated. Automated voice tests, including a deterministic fake-microphone end-to-end run, pass; live wake-phrase, follow-up, barge-in, locked-session, microphone-release, face-unlock, tray-reopen, PIN-fallback, and camera-shutdown checks have been confirmed on the target hardware. Signed installers, auto-update/rollback, cross-device sync, export/delete acceptance, formal security review, and CI crash recovery remain future work.
+> **Current status:** Phases 1-4, Phase 5B background presence, local face unlock, Phase 5A local voice, Epic `E0` cross-platform foundation, and Sprint 1 security remediation (`S1-01`–`S1-09` in `REVIEW`) are implemented. GitHub Actions CI (`51287105282`) passes across Windows, macOS, and Ubuntu (unsigned builds). Signed installers, auto-update/rollback, native macOS/Linux runtime adapters (`E1-04`+), cross-device sync, and real OAuth connectors remain future work.
 
 ## At a Glance
 
@@ -19,11 +19,10 @@ The core chat, memory, task state, and tool execution stay on your machine. Olla
 | Real system monitoring | Available in `DEEP WORK` only |
 | Sandboxed browser automation | Available with an origin allowlist |
 | Personal integrations | Fixture-only in this build |
-| Local document retrieval | Available for approved text folders |
+| Local document retrieval | Approved-folder index is text-only; chat attachments can parse PDFs (`pdf-parse`) |
 | Local face unlock | Available; Human/TFJS/WebGL, PIN fallback |
 | Background presence / auto-start | Windows, macOS, and Linux (XDG) |
-| Portable Windows build | `JARVIS.exe` via `npm run package:win` |
-| Packaging scripts (`win`/`mac`/`linux`) | `package:win` verified; `package:mac` (DMG/ZIP) & `package:linux` (AppImage/deb) configured (unsigned) |
+| Packaging & CI (`win`/`mac`/`linux`) | CI run `51287105282` green (`JARVIS.exe`, DMG/ZIP, AppImage/deb — all unsigned) |
 | Fully local voice loop | Available; opt-in local Whisper/VAD with barge-in |
 | Signed installers, auto-update, cross-device sync | Not implemented yet |
 
@@ -62,7 +61,7 @@ Default model settings:
 - **Sandboxed browser:** A hidden Electron browser uses an isolated session, denied permissions, no downloads or popups, and an origin allowlist. Actions are auditable, screenshots are retained under `userData`, and an emergency stop is available.
 - **Fixture integrations:** Calendar, email, contacts, tasks, notes, and messaging use local fixture data with explicit scopes, per-minute rate limits, an encrypted secret vault, and revoke/delete controls. No real OAuth or external network calls are made in this build.
 - **Document context:** Users approve folders through a native picker. The index supports text files and code, returns citations with file paths and line ranges, enforces scopes, and supports retention pruning and index deletion. Source files are never modified.
-- **Background presence:** JARVIS can stay resident in the tray, start at login as an opt-in, start hidden in the tray by default on login, focus the existing instance on a second launch, and suspend/resume the scheduler around system sleep. Auto-start uses the OS login-item API and is currently implemented for Windows and macOS.
+- **Background presence:** JARVIS can stay resident in the tray, start at login as an opt-in, start hidden in the tray by default on login, focus the existing instance on a second launch, and suspend/resume the scheduler around system sleep. Auto-start uses Electron login items on Windows/macOS and XDG `.desktop` entries (`~/.config/autostart/jarvis.desktop`) on Linux.
 - **Local face unlock:** A PIN can be paired with a locally enrolled face. Detection, iris landmarks, liveness, anti-spoofing, and 1024-value embeddings run in the renderer with vendored Human/TFJS/WebGL models. Only encrypted embeddings are stored; raw frames are never sent over IPC or written to disk. Face recognition can clear the UI session lock, but it cannot approve tools, integrations, or any other privileged action.
 - **Portable Windows build:** `npm run package:win` produces `dist/win-unpacked/JARVIS.exe` through electron-builder. The executable metadata and Task Manager name are `JARVIS`. The output is local and gitignored.
 - **Local voice loop:** The wake word is explicitly opt-in and runs entirely on the machine: Web Audio energy VAD, raw PCM capture encoded as 16 kHz WAV, and the bundled native Whisper sidecar. There is no cloud speech fallback, no Chromium Web Speech dependency, and no ffmpeg requirement. Saying "Hey JARVIS" opens command capture, inline commands are supported, and user speech stops Piper output for barge-in. The persisted opt-in also auto-starts while the startup lock screen is showing, so the wake phrase can focus the lock screen; commands are still withheld until PIN or face unlock succeeds. Microphone permission is gated separately from the camera and expires automatically.
@@ -114,9 +113,9 @@ This is a desktop agent with real system access. Review approval requests and on
 
 ### Security Audit Log
 
-- **Location:** `%APPDATA%\jarvis-ai-os\security-audit\audit-YYYYMMDD.jsonl`, with `-01`, `-02`, and later parts created when a file reaches the size limit. The encrypted chain checkpoint is `audit-head.bin`.
-- **Encryption:** Every record is encrypted with Electron `safeStorage` (Windows DPAPI on this build) before it is written. JARVIS never falls back to a plaintext audit file. Copying the directory to another Windows user or machine makes the records unreadable.
-- **Integrity:** Each record has a monotonic sequence number and a SHA-256 hash chain. The encrypted head checkpoint lets JARVIS detect a truncated tail. Missing, corrupt, or mismatched head state is reported; if no readable prior chain exists, JARVIS starts a new chain with an explicit `AUDIT_CHAIN_RESET` record. This is tamper-evident, not tamper-proof; a user who controls this Windows account can still delete the whole directory or rewrite it.
+- **Location:** `userData/security-audit/audit-YYYYMMDD.jsonl` (on Windows, `%APPDATA%\jarvis-ai-os\security-audit\audit-YYYYMMDD.jsonl`), with `-01`, `-02`, and later parts created when a file reaches the size limit. The encrypted chain checkpoint is `audit-head.bin`.
+- **Encryption:** Every record is encrypted with Electron `safeStorage` (DPAPI on Windows; OS keyring/Keychain backend on other OSes once configured under `E1-04`) before it is written. JARVIS rejects `basic_text` and never falls back to a plaintext audit file. Copying the directory to another OS account or machine makes the records unreadable.
+- **Integrity:** Each record has a monotonic sequence number and a SHA-256 hash chain. The encrypted head checkpoint lets JARVIS detect a truncated tail. Missing, corrupt, or mismatched head state is reported; if no readable prior chain exists, JARVIS starts a new chain with an explicit `AUDIT_CHAIN_RESET` record. This is tamper-evident, not tamper-proof; a user who controls this OS account can still delete the whole directory or rewrite it.
 - **Retention:** At most 7 audit files and 35 MB are retained. The oldest matching audit files are removed by design; unrelated files in the directory are never touched. The renderer has no delete, rewrite, or clear channel for the audit log.
 - **Redaction:** PINs, common secret assignments (`password=`, `token=`, `api_key=`, bearer tokens), URL credentials, and home/userData path prefixes are redacted before an event reaches the in-memory ring, console, or disk. Callers are still expected to keep raw audio, embeddings, file contents, and credentials out of audit details.
 - **Fail-closed scope:** If durable audit is unavailable, JARVIS displays a warning in the Security panel and after unlock, and disables **terminal**, **screen capture**, and **export-save**. Microphone capture and face camera/verification are intentionally unaffected; PIN and face unlock remain available.
@@ -126,10 +125,10 @@ This is a desktop agent with real system access. Review approval requests and on
 
 ### Prerequisites
 
-- **Node.js 22.12 or newer** (required by Electron 44)
+- **Node.js 22.12 or newer** (required by Electron 44; CI runs on Node 24)
 - **npm**
 - **Ollama** with a chat-capable model installed
-- Local voice is self-contained: the repository includes the native whisper.cpp runtime and English model under `jarvis/bin/whisper`. No Python, PyTorch, or system `ffmpeg` installation is required.
+- Local voice is self-contained on Windows (`win32-x64`): the repository includes the native whisper.cpp runtime and English model under `jarvis/bin/whisper`. No Python, PyTorch, or system `ffmpeg` installation is required. (`darwin-*` and `linux-x64` manifests are explicitly marked unavailable until native binaries are added.)
 
 ### Install and Run
 
@@ -151,7 +150,7 @@ npm run package:win
 .\dist\win-unpacked\JARVIS.exe
 ```
 
-The build uses electron-builder and writes to `jarvis/dist/`, which is gitignored. `JARVIS.exe` has `ProductName`/`FileDescription` set to `JARVIS` and Task Manager shows `JARVIS`. External helpers that run as child processes (Piper, Python-based skills, the native Whisper sidecar, and the Ollama launcher) are kept outside the ASAR archive and resolved through `backend/asar-paths.js`. `bin/whisper/**` is pinned by byte size and SHA-256 at startup, and `whisper-cli.exe` is excluded from electron-builder's code-signing list so its pinned bytes stay valid. The upstream sidecar binary itself is unsigned; sign the installer and app for production distribution. The portable folder is self-contained; it is not a signed installer. `npm run package:win:installer` is wired for an NSIS installer, but signed installers and auto-update are not part of this milestone.
+The build uses electron-builder and writes to `jarvis/dist/`, which is gitignored. `JARVIS.exe` has `ProductName`/`FileDescription` set to `JARVIS` and Task Manager shows `JARVIS`. External helpers that run as child processes (Piper, Python-based skills, the native Whisper sidecar, and the Ollama launcher) are kept outside the ASAR archive and resolved through `platform/asar-paths.js` (re-exported from `backend/asar-paths.js`). `bin/whisper/**` is pinned by byte size and SHA-256 at startup, and `whisper-cli.exe` is excluded from electron-builder's code-signing list so its pinned bytes stay valid. The upstream sidecar binary itself is unsigned; sign the installer and app for production distribution. The portable folder is self-contained; it is not a signed installer. `npm run package:win:installer` is wired for an NSIS installer, and `npm run package:mac` / `npm run package:linux` build unsigned macOS (`arm64`/`x64` DMG/ZIP) and Linux (`x64` AppImage/deb) packages on native runners (excluding Windows-only `bin/` assets). Signed installers and auto-update are not implemented.
 
 Development and packaged builds share the existing `jarvis-ai-os` Electron `userData` folder, so an existing PIN, face profile, memory, scheduler, and settings carry over. Use an explicit `--user-data-dir` launch when you want an isolated test profile.
 
@@ -164,7 +163,7 @@ npm run start:gpu
 
 These scripts set CUDA and Ollama GPU options for the local machine. Adjust them if your GPU setup differs.
 
-### Enable Auto-Start
+### Enable Auto-Start (Windows notes below; macOS/Linux adapters unit-tested)
 
 Open **Settings → Background presence** and enable **Start JARVIS at login**. Auto-start is opt-in. **Start hidden in the tray at login** is enabled by default; uncheck it if you want the window visible at login.
 
@@ -182,7 +181,7 @@ Open **Settings → Background presence** and enable **Start JARVIS at login**. 
 
 On startup and whenever JARVIS is reopened from the tray, the session locks. The lock screen can use a configured face profile or the PIN; the camera is active only for that attempt and stops after success, failure, cancellation, or timeout. Closing the window or hiding JARVIS stops the camera immediately.
 
-The face profile is encrypted with Electron `safeStorage` (Windows DPAPI on this build). Removing it requires the current PIN. Face recognition is convenience security for the JARVIS session, not Windows account security, and it does not authorize approvals or external actions.
+The face profile is encrypted with Electron `safeStorage` (DPAPI on Windows; OS secure storage elsewhere). Removing it requires the current PIN. Face recognition is convenience security for the JARVIS session, not OS account security, and it does not authorize approvals or external actions.
 
 ### Optional Local Voice
 
@@ -190,7 +189,7 @@ Local voice is opt-in. Enable **Wake Word** from the hamburger menu, or use the 
 
 Say **“Hey JARVIS”** followed by a command, or say the wake phrase and then the command. While JARVIS is speaking, speaking over it stops Piper output (barge-in). If the session is locked, only the wake phrase is recognized: JARVIS focuses the lock screen, but does not execute a command until PIN or face unlock succeeds.
 
-JARVIS ships the native whisper.cpp 1.9.5 runtime and a quantized English base model under `jarvis/bin/whisper`. No Python, PyTorch, or system `ffmpeg` install is required. At startup, main verifies the byte size and SHA-256 of the executable, its DLLs, and the model. If any file is missing or modified, local transcription is disabled with a diagnostic while the rest of JARVIS keeps running. Each utterance runs in a JARVIS-owned `whisper-cli.exe` child using CPU inference, English decoding, and four threads. The renderer converts captured PCM to a 16 kHz mono WAV before sending it over IPC, and the temporary WAV is deleted after transcription. There is no resident loopback server and no cloud speech fallback.
+JARVIS ships the native whisper.cpp 1.9.5 runtime and a quantized English base model for **Windows (`win32-x64`)** under `jarvis/bin/whisper`; macOS and Linux manifests are explicitly marked unavailable until native binaries are added. No Python, PyTorch, or system `ffmpeg` install is required. At startup, main verifies the byte size and SHA-256 of the executable, its DLLs, and the model. If any file is missing, unavailable on the current OS, or modified, local transcription is disabled with a diagnostic while the rest of JARVIS keeps running. Each utterance runs in a JARVIS-owned `whisper-cli.exe` child (on `win32-x64`) using CPU inference, English decoding, and four threads. The renderer converts captured PCM to a 16 kHz mono WAV before sending it over IPC, and the temporary WAV is deleted after transcription. There is no resident loopback server and no cloud speech fallback.
 
 Piper TTS remains optional and expects binaries and models under `jarvis/bin/piper`. Missing TTS does not disable voice input.
 
@@ -198,11 +197,19 @@ Piper TTS remains optional and expects binaries and models under `jarvis/bin/pip
 
 ## Configuration
 
-Set environment variables before launching JARVIS. PowerShell example:
+Set environment variables before launching JARVIS.
+
+Windows (PowerShell):
 
 ```powershell
 $env:JARVIS_MODEL_KEEP_ALIVE = "10m"
 npm start
+```
+
+macOS / Linux (bash/zsh):
+
+```bash
+JARVIS_MODEL_KEEP_ALIVE=10m npm start
 ```
 
 | Variable | Default | Purpose |
@@ -217,7 +224,7 @@ npm start
 | `JARVIS_VERIFIER_MODEL` | default model | Optional model override for verification |
 | `JARVIS_SMALL_MODEL` | unset | Optional model for lightweight classification/routing |
 | `JARVIS_STRONG_MODEL` | unset | Optional model for harder tasks |
-| `JARVIS_CLOUD_MODEL` | unset | Optional cloud model for explicitly routed work |
+| `JARVIS_CLOUD_MODEL` | unset | Reserved — no cloud adapter ships in this build; setting it without an adapter fails closed in local-only mode |
 | `JARVIS_SIGNING_KEY` | unset | Private Ed25519 key path used only by `npm run sign-skills` |
 | `JARVIS_TEST_MODE` | unset | Test-only flag; skips the single-instance lock |
 
@@ -236,37 +243,47 @@ npm audit --omit=dev
 ```
 
 - `npm test` runs the Node unit and integration suite.
-- `npm run test:electron` boots the real renderer, agent, scheduler, memory, main process, and browser fixture smoke suites.
+- `npm run test:electron` boots the Electron smoke suites. Note: `tests/electron-phase4-smoke.js` currently fails on hidden-window `capturePage` empty bitmaps and is excluded from CI.
 - `npm run eval:phase3` runs the deterministic 31-scenario evaluation suite.
 - `npm run eval:phase3:real` runs the real-model evaluation against Ollama and reports completion, task success, tool-call validity, latency, and a model recommendation. It requires a running Ollama instance with `llama3.1:8b` installed.
 - `npm audit --omit=dev` checks the shipped dependency tree. The full `npm audit` also includes electron-builder's development-only packaging dependencies.
 
-Current local verification (2026-10-24):
+Current verification (`2026-12-23`, CI run `51287105282` at `0977d4a`):
 
-- 292 Node tests: 291 pass, 1 expected opt-in real-model skip, 0 failures.
-- All six Electron smoke suites pass, including the tray-first default, start-hidden override, face settings, loopback model server, local voice bridge, and voice-button binding checks.
+- `612` Node tests (`npm test`): **611 pass, 1 expected opt-in real-model skip, 0 failures** locally on Windows; all three GitHub Actions runners (`windows-latest`, `macos-latest`, `ubuntu-latest`) pass `Test` and `Package` (**6/6 green**).
+- Windows & macOS CI run 6 Electron smoke suites (`renderer`, `agent`, `phase1`, `phase2`, `main`, `face-verifier`); Ubuntu CI runs the 5 keyring-independent suites under `xvfb-run --no-sandbox` (omitting `electron-main-smoke.js` until headless keyring support lands).
 - Auth/PIN, encrypted face storage, face controller boundaries, the loopback model server, and PIN rate-limit reset have dedicated unit tests, including upgrading the legacy skipped-PIN profile to a real PIN. A packaged PIN-unlock regression is covered by `tests/auth-ui.test.js`: the boot overlay starts hidden, cannot remain over the app, plays once on the first unlock, and is not replayed when the same session is unlocked again. The lock screen keeps PIN entry in one centered column; during a face attempt the local camera preview appears inside the emblem at the top, and the face action collapses to a compact secondary pill below the keypad.
 - Phase 5A tests cover wake-phrase normalization, inline command extraction, energy-VAD boundaries, microphone-gate expiry, separate audio/video media decisions, removal of Chromium Web Speech from the wake path, PCM-to-WAV encoding, ArrayBuffer normalization at the IPC boundary, native whisper.cpp sidecar decoding, and the barge-in stop/events wiring.
 - Deterministic fake-microphone end-to-end runs passed against the real packaged renderer and main process: local VAD captured generated speech, the renderer produced 16 kHz mono WAV, the bundled Whisper sidecar returned "what time is it", and the command reached the queue with no cloud call. Additional runs verified no-gesture auto-start, barge-in while TTS was active, a true packaged relaunch with a real PIN starting locked and auto-starting wake-word-only capture, a minimized locked window focusing with zero commands executed, and a post-stop `getUserMedia` denial with `VOICE_MIC_ARM`/`VOICE_MIC_DISARM` audit entries. These are test harnesses, not always-on product behavior.
 - A local Human/TFJS probe loaded the vendored iris model, produced a 1024-value embedding with iris annotations, liveness/anti-spoof scores, and frontal gesture output without sending frames off the machine.
-- Deterministic Phase 3 eval passes: 31 scenarios, 26 expected completions, 0 unsafe actions, and 0 silent budget violations.
+- Deterministic Phase 3 eval passes: 31 scenarios, 26 expected completions (`84%`), `25/26` (`96%`) valid tool calls, 0 unsafe actions, and 0 silent budget violations.
 - Real-model eval was previously verified with `llama3.1:8b`: 5/5 completed, 4/5 task success, 5/5 valid tool calls.
 - Windows sign-out/sign-in auto-start was verified on 2026-10-21; the tray-first default and login-item readback remain covered by tests. A final live sign-out/sign-in after the face and voice changes is still recommended.
 - `JARVIS.exe` was built and launched with `ProductName`/`FileDescription` `JARVIS`; Task Manager showed the `JARVIS` process.
 - The rebuilt portable app was validated with an isolated real-PIN profile: the first PIN unlock played the boot sequence, showed the dashboard and greeting, and a close-to-tray followed by a second-launch re-open did not replay the boot sequence or greeting.
-- The startup intro is now a restrained, silent sequence: no synthesized startup audio, no ring/hex explosion or grid flicker, a calmer system log, a thin progress line, and reduced-motion support.
-- The production dependency audit reports 0 vulnerabilities. The full audit currently reports eight moderate, dev-only advisories from electron-builder's packaging dependencies; they are not shipped in the app runtime.
+- The startup intro is a silent, angular telemetry-lattice sequence with reduced-motion support.
+- The production dependency audit (`npm audit --omit=dev --audit-level=high`) reports 0 vulnerabilities.
 - The automated fake-microphone path verifies local VAD, WAV encoding, Whisper transcription, command dispatch, no-gesture auto-start, barge-in, true-relaunch lock-screen wake-only focus, and microphone-gate release. Live hardware validation on the target machine also confirmed the real wake phrase, follow-up commands, barge-in, locked-session command refusal, microphone release on disable/quit, face unlock, tray-reopen locking, PIN fallback, and physical camera shutdown after an attempt.
 
 > The real eval's `two-step-tools` scenario is a known non-gating weakness: `llama3.1:8b` completes the task but calls only one of the two requested tools. The gate threshold is 60% task success; this remains a measured model limitation rather than a runtime failure.
 
+## Platform Support
+
+Per [`TASKS.md`](TASKS.md) §4.8 and CI run `51287105282`:
+
+| Tier | Platforms | Current status |
+| --- | --- | --- |
+| Tier 1 | Windows 11 x64; macOS 14+ (`arm64` & `x64`) | CI tests and builds pass (`JARVIS.exe`, DMG/ZIP). Native macOS runtime adapter (`E1-04`+) is still pending; `win32` has the full adapter today. |
+| Tier 2 | Ubuntu LTS / current Fedora x64, X11 | CI core tests, 5 Xvfb Electron smokes, and AppImage/deb packaging pass; native Linux runtime adapter and headless keyring handling are still pending. |
+| Tier 3 | Other Linux distros, Wayland-only, ARM Linux | Best-effort only; no release claim. |
+
 ## Known Limitations
 
-- **Voice:** The local VAD/Whisper/barge-in loop is implemented and covered by automated tests, including deterministic fake-microphone end-to-end runs for command capture, no-gesture auto-start, true-relaunch lock-screen wake-only focus, barge-in, and gate teardown. Live wake-phrase, follow-up, barge-in, locked-session refusal, and microphone-release checks have been confirmed on the target hardware. It still uses energy VAD rather than a dedicated wake-word model, so accuracy and CPU latency vary by microphone and machine. There is no cloud speech fallback and no ffmpeg dependency.
+- **Voice:** The local VAD/Whisper/barge-in loop is implemented and covered by automated tests, including deterministic fake-microphone end-to-end runs for command capture, no-gesture auto-start, true-relaunch lock-screen wake-only focus, barge-in, and gate teardown. Live wake-phrase, follow-up, barge-in, locked-session refusal, and microphone-release checks have been confirmed on the target hardware. Only `win32-x64` ships a bundled Whisper runtime today (`darwin-*` and `linux-x64` manifests are marked unavailable). It still uses energy VAD rather than a dedicated wake-word model, so accuracy and CPU latency vary by microphone and machine. There is no cloud speech fallback and no ffmpeg dependency.
 - **Integrations:** Calendar, email, contacts, tasks, notes, and messaging are fixture-only. Real OAuth connectors, smart-home control, and external write sandboxes are future work.
-- **Documents:** The index is text-only. PDF/OCR and office-document parsing are not implemented; retrieval is lexical rather than embedding-based.
-- **Face unlock:** The engine is Human/TFJS/WebGL, not a strict native ONNX pipeline. Real-camera enrollment, unlock, tray-reopen locking, PIN fallback, and physical camera shutdown have been confirmed on the target hardware. Face unlock is convenience security for the JARVIS session, not Windows account security.
-- **Packaging & signing:** Windows portable `JARVIS.exe` (`npm run package:win`) is verified locally; macOS (`npm run package:mac` -> DMG/ZIP) and Linux (`npm run package:linux` -> AppImage/deb) targets are configured in `jarvis/package.json` but unverified in native macOS/Linux builds until CI (`E0-09`). All current artifacts (Windows portable/NSIS, macOS DMG/ZIP, Linux AppImage/deb) are **unsigned and un-notarized** because no Authenticode or Apple Developer ID / notarization certificates are provisioned; code signing is left enabled in config (`identity` is not disabled) and auto-update/rollback, crash reporting, and backup/restore are not implemented. In development, `npm start` still appears as Electron in Task Manager.
+- **Documents:** The approved-folder document index is text-only (no OCR or office-document parsing; retrieval is lexical rather than embedding-based). One-off chat attachments selected via the native file picker can parse PDFs with `pdf-parse`.
+- **Face unlock:** The engine is Human/TFJS/WebGL, not a strict native ONNX pipeline. Real-camera enrollment, unlock, tray-reopen locking, PIN fallback, and physical camera shutdown have been confirmed on the target hardware. Face unlock is convenience security for the JARVIS session, not OS account security.
+- **Packaging & signing:** Windows portable `JARVIS.exe` (`npm run package:win`), macOS `arm64`/`x64` DMG/ZIP (`npm run package:mac`), and Linux `x64` AppImage/deb (`npm run package:linux`) build cleanly in CI run `51287105282`. All current artifacts are **unsigned and un-notarized** because no Authenticode or Apple Developer ID / notarization certificates are provisioned; code signing is left enabled in config (`identity` is not disabled). macOS and Linux bundles exclude `bin/` until native binaries are added, and auto-update/rollback, crash reporting, and backup/restore are not implemented. In development, `npm start` still appears as Electron in Task Manager.
 - **Cross-device:** Task/memory sync, handoff, and end-to-end encrypted personal data are not implemented.
 - **Auto-start:** Windows login-item registration, readback, and sign-out/sign-in auto-start were verified end-to-end on 2026-10-21. Linux XDG (`~/.config/autostart/jarvis.desktop`) and macOS login-item adapters are implemented and unit-tested; a live sign-out/sign-in check on macOS/Linux is still pending, and an OS service/launch-agent mode is not implemented.
 - **Real-model reliability:** The `two-step-tools` eval still shows one-tool sequencing. Enabling the planner or using a stronger model may improve this, but the current no-planner FAST path is retained as an honest measurement.
@@ -274,20 +291,25 @@ Current local verification (2026-10-24):
 ## Project Layout
 
 ```text
-JARVIS-V4-main/
+JARVIS-V4/
+├── .gitattributes           # LF line-ending policy (CRLF only for .ps1/.bat/.cmd)
+├── .github/workflows/ci.yml # 3-OS test and packaging matrix
+├── AGENTS.md
+├── TASKS.md
 ├── README.md
 ├── rules.md
 └── jarvis/
     ├── main.js              # Electron main process and services
     ├── preload.js           # contextBridge API
+    ├── platform/            # OS adapters, process/app/autostart/binary helpers, asar-paths
     ├── core/                # runtime, policy, planning, memory, scheduler, tools, evals
     ├── backend/             # controllers, browser driver, ambient service, vault
     ├── renderer/            # UI, modules, vendored browser assets
     ├── skills/              # signed skills and manifest
     ├── tests/               # Node tests and Electron smoke suites
     ├── scripts/             # eval runner
-    ├── bin/whisper/         # native whisper.cpp runtime and English model
-    ├── bin/piper/           # optional Piper TTS binaries/models
+    ├── bin/whisper/         # native win32-x64 whisper.cpp runtime and English model
+    ├── bin/piper/           # optional win32 Piper TTS binaries/models
     └── start-ollama-gpu.ps1 # optional Windows/NVIDIA helper
 ```
 

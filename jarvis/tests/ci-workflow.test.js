@@ -25,7 +25,7 @@ test('E0-09 CI workflow configures three-OS matrix, pinned actions, least-privil
   }
 
   for (const required of [
-    'npm ci',
+    'npm ci --engine-strict',
     'npm test',
     'node --test tests/hygiene-guards.test.js',
     'npm run eval:phase3',
@@ -41,4 +41,15 @@ test('E0-09 CI workflow configures three-OS matrix, pinned actions, least-privil
   assert.doesNotMatch(yml, /\$\{\{\s*secrets\./);
   assert.doesNotMatch(yml, /CSC_IDENTITY_AUTO_DISCOVERY\s*:\s*['"]?false/);
   assert.doesNotMatch(yml, /\$\{\{\s*github\.event\./);
+});
+
+test('E1-03 dependency hygiene removes unused root manifest and enforces engines.node', () => {
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'package.json')), false);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'package-lock.json')), false);
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'jarvis', 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'jarvis', 'package-lock.json'), 'utf8'));
+  assert.equal(pkg.engines?.node, '>=22.12.0');
+  assert.equal(lock.packages?.['']?.engines?.node, pkg.engines.node);
+  assert.deepEqual(lock.packages?.['']?.dependencies, pkg.dependencies);
 });

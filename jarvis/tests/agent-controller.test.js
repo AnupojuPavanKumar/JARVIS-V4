@@ -423,3 +423,22 @@ test('forwards runtime events to the main-process notification hook', async () =
     cleanup(context);
   }
 });
+
+test('E1-03 fails closed when JARVIS_CLOUD_MODEL is set without a cloud adapter', async () => {
+  await assert.rejects(
+    () => setup({ controllerOptions: { cloudModel: 'gpt-4o-mini', cloudAdapter: null } }),
+    /JARVIS_CLOUD_MODEL.*failing closed/i
+  );
+
+  const prior = process.env.JARVIS_CLOUD_MODEL;
+  process.env.JARVIS_CLOUD_MODEL = 'gpt-4o-mini';
+  try {
+    await assert.rejects(
+      () => setup(),
+      /JARVIS_CLOUD_MODEL.*failing closed/i
+    );
+  } finally {
+    if (prior === undefined) delete process.env.JARVIS_CLOUD_MODEL;
+    else process.env.JARVIS_CLOUD_MODEL = prior;
+  }
+});

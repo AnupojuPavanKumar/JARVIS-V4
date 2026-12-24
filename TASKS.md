@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` are `REVIEW`. Next up (waiting to start): Epic `E1` (`E1-02`–`E1-05`, plus `E1-01` awaiting user license decision).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09`, `E1-02`, and `E1-03` are `REVIEW`. Next up: `E1-04`, `E1-05` (and user decision on `E1-01`).
 
 ---
 
@@ -857,30 +857,30 @@ Choose MIT, Apache-2.0, or proprietary. Add a root `LICENSE` (or `COPYING` for p
 **Security:** legal clarity is part of distribution safety.
 
 #### E1-02 — Documentation truth pass
-**P0 · TODO · depends: E0-04, E0-06**
+**P0 · REVIEW · depends: E0-04, E0-06**
 
 Correct the test count, platform claims, PDF wording, cloud-model wording, and Windows-only instructions.
 
 **Done when:**
-- [ ] Test count matches the executed suite.
-- [ ] Platform support matches section 4.8 and CI reality.
-- [ ] PDF wording distinguishes "document index is text-only" from "chat attachments can parse PDFs".
-- [ ] `JARVIS_CLOUD_MODEL` is described as reserved or implemented, not both.
-- [ ] Windows-specific instructions are labeled as Windows-specific.
+- [x] Test count matches the executed suite.
+- [x] Platform support matches section 4.8 and CI reality.
+- [x] PDF wording distinguishes "document index is text-only" from "chat attachments can parse PDFs".
+- [x] `JARVIS_CLOUD_MODEL` is described as reserved or implemented, not both.
+- [x] Windows-specific instructions are labeled as Windows-specific.
 
 **Tests:** a docs checklist; grep for stale numbers and claims.
 **Security:** docs must not imply a security property that the code does not provide.
 
 #### E1-03 — Dependency and runtime hygiene
-**P0 · TODO · depends: none**
+**P0 · REVIEW · depends: none**
 
 Remove or justify the root `better-sqlite3` dependency. Add `engines.node`. Keep one lockfile per package. Decide whether the cloud tier is implemented or explicitly reserved; if reserved, fail closed when the env var is set without an adapter.
 
 **Done when:**
-- [ ] Root `package.json` has a purpose or is removed.
-- [ ] `engines.node` is set and tested in CI.
-- [ ] `npm audit --omit=dev` is clean or documented.
-- [ ] Setting `JARVIS_CLOUD_MODEL` without an adapter produces a clear error, not a silent local fallback.
+- [x] Root `package.json` has a purpose or is removed.
+- [x] `engines.node` is set and tested in CI.
+- [x] `npm audit --omit=dev` is clean or documented.
+- [x] Setting `JARVIS_CLOUD_MODEL` without an adapter produces a clear error, not a silent local fallback.
 
 **Tests:** dependency tree check; cloud-tier unit test; lockfile install test.
 **Security:** fewer dependencies means a smaller supply chain.
@@ -1476,8 +1476,8 @@ Update this table whenever a card changes status. The card body is authoritative
 | E0-08 | Packaging matrix | P0 | DONE | E0-01, E0-05 |
 | E0-09 | CI matrix | P0 | DONE | E0-07, E0-08 |
 | E1-01 | License decision and file | P0 | TODO | user decision |
-| E1-02 | Documentation truth pass | P0 | TODO | E0-04, E0-06 |
-| E1-03 | Dependency and runtime hygiene | P0 | TODO | none |
+| E1-02 | Documentation truth pass | P0 | REVIEW | E0-04, E0-06 |
+| E1-03 | Dependency and runtime hygiene | P0 | REVIEW | none |
 | E1-04 | Cross-platform secret storage | P0 | TODO | E0-01 |
 | E1-05 | Connector threat model | P0 | TODO | none |
 | E2-01 | Connector interfaces and registry | P1 | TODO | E1-05 |
@@ -1877,6 +1877,42 @@ Append new entries at the bottom. Never rewrite history.
   - GitHub branch-protection rules forcing CI to block merges are configured in GitHub repository settings (not visible in repo files), so that checkbox stays unchecked on `E0-09`.
   - Non-blocking Node 20 deprecation warning on `actions/checkout@11bd7190...` / `actions/setup-node@49933ea5...` remains for a future bump.
 - **Next:** Commit `TASKS.md` & `AGENTS.md` closure and wait for user signal before starting Epic `E1` (`E1-02`–`E1-05` + `E1-01` license choice).
+- **Blocked:** None.
+
+### 2026-12-23 — E1-02 Documentation truth pass (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `85eeef1`)
+- **Did:**
+  - `README.md`: Updated verification date (`2026-12-23`) and test count (`612` tests: `611` pass, `1` skipped opt-in, `0` fail); added Platform Support table matching `TASKS.md` §4.8 and CI run `51287105282`; updated auto-start (`Windows`/`macOS` login items + Linux XDG), `platform/asar-paths.js` (re-exported from `backend/asar-paths.js`), `win32-x64` Whisper bundling vs unavailable `darwin`/`linux` manifests, Windows-labeled DPAPI/`%APPDATA%`/PowerShell sections (plus bash/zsh env example), `JARVIS_CLOUD_MODEL` as reserved/fail-closed (`AgentController.js:235`), PDF distinction (text-only approved-folder index vs `pdf-parse` chat attachments in `FileController.js:181`), `electron-phase4-smoke.js` CI exclusion, and Project Layout (`.gitattributes`, `.github/workflows/ci.yml`, `jarvis/platform/`).
+- **Verified:**
+  - `Select-String -Path README.md` stale-claim grep: clean (zero stale counts/claims left).
+  - `cd jarvis && npm test` on Windows: `612` tests, `611` pass, `1` skipped (`tests/eval-agentic.test.js` opt-in), `0` fail.
+- **Not verified:**
+  - License wording on `README.md` awaits `E1-01` user decision (left untouched).
+- **Next:** Move to `E1-03` (Dependency and runtime hygiene).
+- **Blocked:** None.
+
+### 2026-12-23 — E1-03 Dependency and runtime hygiene (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `85eeef1`, alongside uncommitted `E1-02`)
+- **Did:**
+  - Deleted unused root `package.json` and `package-lock.json` (`better-sqlite3` had zero references in `jarvis/` or CI, and no root `node_modules/`).
+  - `jarvis/package.json`: Added `"engines": { "node": ">=22.12.0" }`.
+  - `jarvis/package-lock.json`: Added `"engines": { "node": ">=22.12.0" }` under `packages[""]` and aligned `"dompurify": "^3.5.1"` (previously `^3.4.17` while resolving `3.5.1`).
+  - `.github/workflows/ci.yml`: Changed both `npm ci` steps (`test` and `package`) to `npm ci --engine-strict`.
+  - `jarvis/tests/ci-workflow.test.js`: Added `E1-03` assertions for removed root manifest/lockfile, `engines.node` parity, `dependencies` lockfile parity, and `npm ci --engine-strict`.
+  - `jarvis/tests/agent-controller.test.js`: Added `E1-03` unit test proving `cloudModel` option and `process.env.JARVIS_CLOUD_MODEL` without `cloudAdapter` throw `/JARVIS_CLOUD_MODEL.*failing closed/i`.
+- **Verified:**
+  - `cd jarvis && npm audit --omit=dev`: `found 0 vulnerabilities` (exit `0`).
+  - `cd jarvis && npm ls --depth=0`: clean tree (exit `0`).
+  - `cd jarvis && npm ci --dry-run --engine-strict`: `up to date in 2s` (exit `0`).
+  - `cd jarvis && npm test` on Windows (`node v24.21.0`): `614` tests, `613` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in).
+- **Not verified:**
+  - Live GitHub Actions run with `npm ci --engine-strict` (uncommitted working tree).
+  - `jarvis/package.json` `@vladmandic/human` and devDeps left untouched (out of scope for `E1-03`).
+- **Next:** Move to `E1-04` (Cross-platform secret storage matrix).
 - **Blocked:** None.
 
 ### Session entry template
