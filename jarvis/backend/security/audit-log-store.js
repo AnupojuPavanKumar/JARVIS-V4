@@ -16,6 +16,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { inspectSafeStorage } = require('../../platform/secrets');
 
 const AUDIT_DIR_NAME = 'security-audit';
 const HEAD_FILE_NAME = 'audit-head.bin';
@@ -82,6 +83,7 @@ function isValidRecord(record) {
 function createAuditLogStore({
   userDataPath,
   safeStorage,
+  platformId,
   now = () => new Date(),
   logger = console,
   onFailure = null,
@@ -140,27 +142,22 @@ function createAuditLogStore({
   }
 
   function encryptionCheck() {
-    try {
-      if (!safeStorage
-        || typeof safeStorage.isEncryptionAvailable !== 'function'
-        || typeof safeStorage.encryptString !== 'function'
-        || typeof safeStorage.decryptString !== 'function') {
-        return { ok: false, reason: 'OS-backed encryption is unavailable' };
-      }
-      if (safeStorage.isEncryptionAvailable() !== true) {
-        return { ok: false, reason: 'OS-backed encryption is unavailable' };
-      }
-      if (typeof safeStorage.getSelectedStorageBackend === 'function'
-        && safeStorage.getSelectedStorageBackend() === 'basic_text') {
-        return { ok: false, reason: 'OS-backed encryption is unavailable (basic_text backend)' };
-      }
-      return { ok: true, reason: null };
-    } catch (error) {
-      return { ok: false, reason: error.message || 'OS-backed encryption check failed' };
+    const status = inspectSafeStorage({ safeStorage, platformId });
+    if (!status.ok) return { ok: false, reason: status.reason };
+    if (typeof safeStorage.encryptString !== 'function'
+      || typeof safeStorage.decryptString !== 'function') {
+      return { ok: false, reason: 'OS-backed encryption is unavailable' };
     }
+    return { ok: true, reason: null, backend: status.backend, label: status.label };
+  }
+
+  function assertEncryption() {
+    const check = encryptionCheck();
+    if (!check.ok) throw new Error(check.reason || 'OS-backed encryption is unavailable');
   }
 
   function encryptJson(value) {
+    assertEncryption();
     return safeStorage.encryptString(JSON.stringify(value)).toString('base64');
   }
 
@@ -248,6 +245,7 @@ function createAuditLogStore({
       hash: lastHash,
       updatedAt: currentIso(),
     };
+    assertEncryption();
     const encrypted = safeStorage.encryptString(JSON.stringify(head));
     const tempPath = `${headPath}.tmp`;
     fs.writeFileSync(tempPath, encrypted, { mode: 0o600 });

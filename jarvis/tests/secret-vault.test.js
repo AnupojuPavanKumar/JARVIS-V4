@@ -75,6 +75,7 @@ test('safeStorage vault delegates encryption through the injected safeStorage AP
         encryptString: value => Buffer.from(`safe:${value}`),
         decryptString: buffer => buffer.toString('utf8').replace(/^safe:/, ''),
       },
+      platformId: 'win32',
       filePath: path.join(baseDir, 'secrets.json'),
     });
     await vault.init();

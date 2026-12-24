@@ -4,11 +4,12 @@
  * The renderer performs face detection/embedding with a local model. Only the
  * numeric embedding leaves the renderer; raw frames are never sent to main and
  * are never written to disk. Embeddings are serialized and encrypted with
- * Electron safeStorage (Windows DPAPI on this build) before being written.
+ * Electron safeStorage (OS-backed keyring) before being written.
  */
 
 const fs = require('fs');
 const path = require('path');
+const { inspectSafeStorage } = require('../../platform/secrets');
 
 const PROFILE_FILE = 'face-profile.bin';
 const PROFILE_VERSION = 1;
@@ -66,26 +67,22 @@ function validateEmbeddings(embeddings) {
 }
 
 class FaceProfileStore {
-  constructor({ app, baseDir, safeStorage, audit = null, logger = console } = {}) {
+  constructor({ app, baseDir, safeStorage, platformId, audit = null, logger = console } = {}) {
     this.baseDir = baseDir || (app ? app.getPath('userData') : null);
     if (!this.baseDir) throw new Error('FaceProfileStore requires app or baseDir');
     this.filePath = path.join(this.baseDir, PROFILE_FILE);
     this.safeStorage = safeStorage;
+    this.platformId = platformId;
     this.audit = audit;
     this.logger = logger || console;
   }
 
+  encryptionStatus() {
+    return inspectSafeStorage({ safeStorage: this.safeStorage, platformId: this.platformId });
+  }
+
   encryptionAvailable() {
-    try {
-      if (!this.safeStorage || this.safeStorage.isEncryptionAvailable() !== true) return false;
-      if (typeof this.safeStorage.getSelectedStorageBackend === 'function'
-        && this.safeStorage.getSelectedStorageBackend() === 'basic_text') {
-        return false;
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    return this.encryptionStatus().ok;
   }
 
   _audit(action, detail, verdict) {
@@ -96,8 +93,9 @@ class FaceProfileStore {
     if (!fs.existsSync(this.filePath)) {
       return { ok: true, exists: false, profile: null };
     }
-    if (!this.encryptionAvailable()) {
-      return { ok: false, exists: true, error: 'OS encryption is unavailable' };
+    const enc = this.encryptionStatus();
+    if (!enc.ok) {
+      return { ok: false, exists: true, error: enc.reason || 'OS encryption is unavailable' };
     }
     try {
       const encrypted = await fs.promises.readFile(this.filePath);
@@ -116,8 +114,9 @@ class FaceProfileStore {
   }
 
   async _writeProfile(profile) {
-    if (!this.encryptionAvailable()) {
-      return { ok: false, error: 'OS encryption is unavailable; refusing to store face data' };
+    const enc = this.encryptionStatus();
+    if (!enc.ok) {
+      return { ok: false, error: `${enc.reason || 'OS encryption is unavailable'}; refusing to store face data` };
     }
     const payload = JSON.stringify(profile);
     let encrypted;
@@ -150,7 +149,8 @@ class FaceProfileStore {
   }
 
   async getStatus() {
-    if (!this.encryptionAvailable()) {
+    const enc = this.encryptionStatus();
+    if (!enc.ok) {
       return {
         ok: true,
         available: false,
@@ -158,7 +158,7 @@ class FaceProfileStore {
         enabled: false,
         samples: 0,
         threshold: DEFAULT_THRESHOLD,
-        error: 'OS encryption is unavailable',
+        error: enc.reason || 'OS encryption is unavailable',
       };
     }
     const read = await this._readProfile();
@@ -200,8 +200,9 @@ class FaceProfileStore {
   async enroll(embeddings, options = {}) {
     const error = validateEmbeddings(embeddings);
     if (error) return { ok: false, error };
-    if (!this.encryptionAvailable()) {
-      return { ok: false, error: 'OS encryption is unavailable; refusing to store face data' };
+    const enc = this.encryptionStatus();
+    if (!enc.ok) {
+      return { ok: false, error: `${enc.reason || 'OS encryption is unavailable'}; refusing to store face data` };
     }
     const read = await this._readProfile();
     if (!read.ok && read.exists) {

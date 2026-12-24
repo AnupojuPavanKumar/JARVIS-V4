@@ -155,6 +155,7 @@ const auditRedactor = createAuditRedactor({
 const auditLogStore = createAuditLogStore({
   userDataPath: auditUserDataPath,
   safeStorage,
+  platformId: platform.id,
   logger: console,
   onFailure: (error, status) => handleAuditFailure(error, status),
 });
@@ -814,6 +815,7 @@ app.whenReady().then(async () => {
       app,
       baseDir: platform.paths.userData,
       safeStorage,
+      platformId: platform.id,
       audit: secAudit,
       logger: console,
     });
@@ -1003,6 +1005,8 @@ async function registerControllersAndScheduler() {
 
   // Personal integrations start with local fixtures. A real provider can replace
   // FixtureProvider without changing the tool schema, scope checks, or approvals.
+  let integrationVaultReason = null;
+  let integrationVaultBackend = null;
   if (process.env.JARVIS_INTEGRATIONS_ENABLED !== '0') {
     try {
       const integrationBase = path.join(platform.paths.userData, 'integrations');
@@ -1012,11 +1016,14 @@ async function registerControllersAndScheduler() {
       try {
         integrationVault = createSafeStorageVault({
           safeStorage,
+          platformId: platform.id,
           filePath: path.join(platform.paths.userData, 'integration-secrets.json'),
         });
         await integrationVault.init();
+        integrationVaultBackend = integrationVault.backend || null;
       } catch (error) {
-        secAudit('INTEGRATION_VAULT_UNAVAILABLE', error.message, 'WARN');
+        integrationVaultReason = error instanceof Error ? error.message : String(error);
+        secAudit('INTEGRATION_VAULT_UNAVAILABLE', integrationVaultReason, 'WARN');
         integrationVault = null;
       }
       integrationService = new IntegrationService({
@@ -1032,7 +1039,13 @@ async function registerControllersAndScheduler() {
   }
 
   registerBrowserController({ ipcMain, browserDriver, secAudit });
-  registerIntegrationController({ ipcMain, integrationService, secAudit });
+  registerIntegrationController({
+    ipcMain,
+    integrationService,
+    vaultReason: integrationVaultReason,
+    vaultBackend: integrationVaultBackend,
+    secAudit,
+  });
 
   if (process.env.JARVIS_DOCUMENTS_ENABLED !== '0') {
     try {

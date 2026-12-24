@@ -229,11 +229,21 @@ module.exports = function registerFaceController({
     }
   });
 
+  function readEncryptionStatus() {
+    if (!faceStore) return { ok: false, reason: 'OS encryption is unavailable' };
+    if (typeof faceStore.encryptionStatus === 'function') return faceStore.encryptionStatus();
+    if (typeof faceStore.encryptionAvailable === 'function') {
+      return { ok: faceStore.encryptionAvailable(), reason: 'OS encryption is unavailable' };
+    }
+    return { ok: true, reason: null };
+  }
+
   ipcMain.handle('face-begin-enrollment', async () => {
     try {
       if (isLocked()) return { ok: false, error: 'Unlock JARVIS before enrolling a face' };
-      if (!faceStore || !faceStore.encryptionAvailable()) {
-        return { ok: false, error: 'OS encryption is unavailable; face data cannot be stored' };
+      const enc = readEncryptionStatus();
+      if (!enc.ok) {
+        return { ok: false, error: `${enc.reason || 'OS encryption is unavailable'}; face data cannot be stored` };
       }
       if (!faceModelServer || faceModelServer.isAvailable() !== true) {
         return { ok: false, error: 'Bundled face models are unavailable' };
@@ -304,8 +314,9 @@ module.exports = function registerFaceController({
           return { ok: false, error: 'Too many face attempts. Try again in 15 minutes.', rateLimited: true };
         }
         if (!faceStore) return { ok: false, error: 'Face profile store is unavailable' };
-        if (typeof faceStore.encryptionAvailable === 'function' && !faceStore.encryptionAvailable()) {
-          return { ok: false, error: 'OS encryption is unavailable; face unlock is disabled' };
+        const enc = readEncryptionStatus();
+        if (!enc.ok) {
+          return { ok: false, error: `${enc.reason || 'OS encryption is unavailable'}; face unlock is disabled` };
         }
         const status = await faceStore.getStatus();
         if (!status || status.ok === false || status.enrolled !== true || status.enabled !== true) {
@@ -319,8 +330,9 @@ module.exports = function registerFaceController({
           clearEnrollment();
           return { ok: false, error: 'Enrollment session expired' };
         }
-        if (!faceStore || (typeof faceStore.encryptionAvailable === 'function' && !faceStore.encryptionAvailable())) {
-          return { ok: false, error: 'OS encryption is unavailable; face data cannot be stored' };
+        const enc = readEncryptionStatus();
+        if (!enc.ok) {
+          return { ok: false, error: `${enc.reason || 'OS encryption is unavailable'}; face data cannot be stored` };
         }
         const auth = await authStatus();
         if (!auth.hasPin) {

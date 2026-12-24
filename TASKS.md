@@ -12,11 +12,11 @@
 | Baseline commit | `1296b05` (2026-11-05, `feat(security): complete P2-2 durable encrypted audit log`) |
 | Baseline date | 2026-11-24 |
 | Owner | Pavan |
-| Last updated | 2026-12-23 |
+| Last updated | 2026-12-24 |
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09`, `E1-02`, and `E1-03` are `REVIEW`. Next up: `E1-04`, `E1-05` (and user decision on `E1-01`).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` and `E1-02`–`E1-04` are `REVIEW` (`E1-02`/`E1-03` committed at `f86f6c6`; `E1-04` uncommitted). Next up: `E1-05` (and user decision on `E1-01`).
 
 ---
 
@@ -886,16 +886,16 @@ Remove or justify the root `better-sqlite3` dependency. Add `engines.node`. Keep
 **Security:** fewer dependencies means a smaller supply chain.
 
 #### E1-04 — Cross-platform secret storage matrix
-**P0 · TODO · depends: E0-01**
+**P0 · REVIEW · depends: E0-01**
 
 Extend `safeStorage` handling to all three OSes. Reject `basic_text`. Add backend-specific tests and UI reasons.
 
 **Done when:**
-- [ ] Windows, macOS, and Linux backend names are handled explicitly.
-- [ ] `basic_text` is rejected everywhere.
-- [ ] Unavailable encryption disables secrets, connectors, and audit writes.
-- [ ] No `setUsePlainTextEncryption` call exists.
-- [ ] The UI explains the disabled state.
+- [x] Windows, macOS, and Linux backend names are handled explicitly.
+- [x] `basic_text` is rejected everywhere.
+- [x] Unavailable encryption disables secrets, connectors, and audit writes *(note: disables secret vault, face storage, and durable audit writes/scoped capabilities; local `FixtureProvider` remains available for dev/tests, and real credentialed connectors in `E2` must require a live vault)*.
+- [x] No `setUsePlainTextEncryption` call exists.
+- [x] The UI explains the disabled state.
 
 **Tests:** fake `safeStorage` for each backend; failure-path tests for audit and vault.
 **Security:** fail closed, never downgrade.
@@ -1478,7 +1478,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E1-01 | License decision and file | P0 | TODO | user decision |
 | E1-02 | Documentation truth pass | P0 | REVIEW | E0-04, E0-06 |
 | E1-03 | Dependency and runtime hygiene | P0 | REVIEW | none |
-| E1-04 | Cross-platform secret storage | P0 | TODO | E0-01 |
+| E1-04 | Cross-platform secret storage | P0 | REVIEW | E0-01 |
 | E1-05 | Connector threat model | P0 | TODO | none |
 | E2-01 | Connector interfaces and registry | P1 | TODO | E1-05 |
 | E2-02 | OAuth PKCE loopback | P1 | TODO | E2-01 |
@@ -1913,6 +1913,28 @@ Append new entries at the bottom. Never rewrite history.
   - Live GitHub Actions run with `npm ci --engine-strict` (uncommitted working tree).
   - `jarvis/package.json` `@vladmandic/human` and devDeps left untouched (out of scope for `E1-03`).
 - **Next:** Move to `E1-04` (Cross-platform secret storage matrix).
+- **Blocked:** None.
+
+### 2026-12-24 — E1-04 Cross-platform secret storage matrix (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `f86f6c6`)
+- **Did:**
+  - Added `jarvis/platform/secrets.js` (`OS_BACKENDS`, `REJECTED_BACKENDS`, `BACKEND_LABELS`, `inspectSafeStorage`) handling `win32` (`dpapi` / Linux-only `unknown` fallback), `darwin` (`keychain` / Linux-only `unknown` fallback), and `linux` (`gnome_libsecret`, `kwallet`, `kwallet5`, `kwallet6`; rejects `unknown` on Linux), rejecting `basic_text` case-insensitively on every OS, rejecting cross-OS backend mismatches and unsupported platforms, and returning plain-English reasons (including Linux keyring hint).
+  - Routed all 4 consumers through `inspectSafeStorage`: `jarvis/platform/adapters/win32.js`, `jarvis/backend/integrations/safe-storage-vault.js`, `jarvis/backend/security/audit-log-store.js`, and `jarvis/backend/face/face-profile-store.js` (also added `encryptionStatus()` and updated comment).
+  - Updated `jarvis/backend/controllers/FaceController.js`, `jarvis/backend/controllers/IntegrationController.js`, `jarvis/main.js` (passing `platformId: platform.id` + `vaultReason`/`vaultBackend`), and `jarvis/renderer/modules/integrationClient.js` to display backend name when enabled and `disabled — <reason>` when unavailable.
+  - Added `setUsePlainTextEncryption` hygiene guard in `jarvis/tests/hygiene-guards.test.js`.
+  - Updated `jarvis/tests/audit-log-store.test.js` (`platformId: options.platformId ?? 'win32'`) so fake `dpapi` works on macOS/Linux CI runners.
+  - Added `jarvis/tests/safe-storage-matrix.test.js` covering all 3 OS backend matrices, `basic_text`/mismatch/unavailable/throwing paths, vault, audit, face store, integration controller, and UI reason rendering.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows (`node v24.21.0`): `620` tests, `619` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in).
+  - `node ./node_modules/electron/cli.js tests/electron-main-smoke.js` (with `ELECTRON_RUN_AS_NODE` unset): PASS (`SMOKE_EXIT=0`).
+  - `node ./node_modules/electron/cli.js tests/electron-face-verifier-smoke.js` (with `ELECTRON_RUN_AS_NODE` unset): PASS (`FACE_SMOKE_EXIT=0`).
+  - Second `/ponytail-review` pass after fixing all 6 findings (Linux omitted `getSelectedStorageBackend` fail-closed, mid-session `basic_text` re-check in `safe-storage-vault.js` and `audit-log-store.js`, `FaceController.js` `readEncryptionStatus()`, `IntegrationController.js` `resolvedVaultBackend = null` on error, removed redundant vault guard and unused `omitBackend`, replaced UI regex with `vm` render test): **Ship.**
+- **Not verified:**
+  - Live Electron smoke tests on real macOS Keychain and Linux libsecret/KWallet (matrix covered with fake `safeStorage`).
+  - Local `FixtureProvider` remains enabled when `integrationVault` is `null` (real credentialed connectors begin in Epic `E2` and must refuse to run without a vault).
+- **Next:** Move to `E1-05` (Connector threat model) and wait for `E1-01` license decision.
 - **Blocked:** None.
 
 ### Session entry template

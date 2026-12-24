@@ -50,6 +50,7 @@ function makeStore(root, options = {}) {
   return createAuditLogStore({
     userDataPath: root,
     safeStorage: options.safeStorage || fakeSafeStorage(),
+    platformId: options.platformId ?? 'win32',
     now: options.now || deterministicNow().now,
     logger: { error() {}, warn() {}, log() {} },
     ...options,

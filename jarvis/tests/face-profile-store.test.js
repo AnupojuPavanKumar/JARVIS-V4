@@ -38,7 +38,7 @@ function vector(first = 1, length = 128) {
 }
 
 function store(dir, safeStorage = fakeSafeStorage()) {
-  return new FaceProfileStore({ baseDir: dir, safeStorage, audit: () => {} });
+  return new FaceProfileStore({ baseDir: dir, safeStorage, platformId: 'win32', audit: () => {} });
 }
 
 test('face store: enrolls, reports metadata, and matches a probe locally', async t => {

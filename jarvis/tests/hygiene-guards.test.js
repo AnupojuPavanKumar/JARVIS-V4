@@ -138,6 +138,17 @@ test('S1-08 hygiene: every safeStorage.isEncryptionAvailable call enforces basic
   assert.deepEqual(hits, [], `safeStorage without basic_text check in: ${hits.join(', ')}`);
 });
 
+test('E1-04 hygiene: zero setUsePlainTextEncryption calls in source', () => {
+  const hits = [];
+  for (const file of SOURCE_FILES) {
+    const code = stripComments(fs.readFileSync(file.full, 'utf8'));
+    if (/\bsetUsePlainTextEncryption\b/.test(code)) {
+      hits.push(file.rel);
+    }
+  }
+  assert.deepEqual(hits, [], `Forbidden setUsePlainTextEncryption call in: ${hits.join(', ')}`);
+});
+
 test('S1-08 hygiene: process.platform stays confined to platform/ and shrink-only allowlist', () => {
   const unexpected = [];
   for (const file of SOURCE_FILES) {

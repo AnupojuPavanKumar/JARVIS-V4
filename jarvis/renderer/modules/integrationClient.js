@@ -83,8 +83,12 @@ window.IntegrationsPanel = (() => {
       `;
     }).join('');
 
+    const vaultStatus = data.vaultAvailable
+      ? `OS-encrypted${data.vaultBackend ? ` (${esc(data.vaultBackend)})` : ''}`
+      : `disabled \u2014 ${esc(data.vaultReason || 'OS-backed encryption is unavailable; connector credentials cannot be stored')}`;
+
     el.innerHTML = `
-      <div class="integration-vault">Secrets vault: ${data.vaultAvailable ? 'OS-encrypted' : 'unavailable'}</div>
+      <div class="integration-vault">Secrets vault: ${vaultStatus}</div>
       ${rows || '<div class="panel-placeholder" style="padding:12px">No integrations configured.</div>'}
     `;
   }

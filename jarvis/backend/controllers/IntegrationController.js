@@ -9,6 +9,8 @@ function errorResult(error) {
 module.exports = function registerIntegrationController({
   ipcMain,
   integrationService = null,
+  vaultReason = null,
+  vaultBackend = null,
   secAudit = () => {},
 } = {}) {
   if (!ipcMain || typeof ipcMain.handle !== 'function') {
@@ -26,18 +28,27 @@ module.exports = function registerIntegrationController({
     const stats = await integrationService.stats();
     let secrets = [];
     let vaultAvailable = false;
+    let resolvedVaultReason = vaultReason;
+    let resolvedVaultBackend = vaultBackend || integrationService.vault?.backend || null;
     if (integrationService.vault) {
       try {
         secrets = await integrationService.vault.list();
         vaultAvailable = true;
-      } catch {
+        resolvedVaultReason = null;
+      } catch (error) {
         vaultAvailable = false;
+        resolvedVaultBackend = null;
+        resolvedVaultReason = error instanceof Error ? error.message : String(error);
       }
+    } else if (!resolvedVaultReason) {
+      resolvedVaultReason = 'OS-backed encryption is unavailable; connector credentials cannot be stored';
     }
     return {
       ok: true,
       enabled: true,
       vaultAvailable,
+      ...(resolvedVaultBackend ? { vaultBackend: resolvedVaultBackend } : {}),
+      ...(resolvedVaultReason ? { vaultReason: resolvedVaultReason } : {}),
       secrets,
       availableScopes: SCOPES,
       ...stats,

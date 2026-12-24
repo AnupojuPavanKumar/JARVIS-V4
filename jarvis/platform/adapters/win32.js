@@ -10,6 +10,7 @@ const { createAutostartAdapter } = require('../autostart');
 const { createPathResolver } = require('../binaries');
 const { createCapabilities } = require('../contract');
 const { createWindowsProcesses } = require('../processes');
+const { inspectSafeStorage } = require('../secrets');
 const { createShell } = require('../shell');
 
 function errorMessage(error) {
@@ -74,36 +75,22 @@ function createWin32Platform({
     documents: readAppPath(app, 'documents'),
   });
 
-  function hasSafeStorage() {
-    return Boolean(safeStorage && typeof safeStorage.isEncryptionAvailable === 'function');
-  }
-
-  function encryptionAvailable() {
-    if (!hasSafeStorage()) return false;
-    try {
-      return safeStorage.isEncryptionAvailable() === true;
-    } catch (_) {
-      return false;
-    }
+  function secretStatus() {
+    return inspectSafeStorage({ safeStorage, platformId: 'win32' });
   }
 
   function selectedBackend() {
-    if (!hasSafeStorage()) return 'unavailable';
-    if (typeof safeStorage.getSelectedStorageBackend !== 'function') return 'unknown';
-    try {
-      return String(safeStorage.getSelectedStorageBackend() || 'unknown');
-    } catch (_) {
-      return 'unknown';
-    }
+    return secretStatus().backend;
   }
 
   function secureStorageUsable() {
-    return encryptionAvailable() && selectedBackend() !== 'basic_text';
+    return secretStatus().ok;
   }
 
   function assertSecretsUsable() {
-    if (!secureStorageUsable()) {
-      throw new Error('OS-backed secret encryption is unavailable');
+    const status = secretStatus();
+    if (!status.ok) {
+      throw new Error(status.reason || 'OS-backed secret encryption is unavailable');
     }
   }
 

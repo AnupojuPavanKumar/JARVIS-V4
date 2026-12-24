@@ -1,29 +1,37 @@
 'use strict';
 
 const { SecretVault } = require('../../core/integrations/secret-vault');
+const { inspectSafeStorage } = require('../../platform/secrets');
 
-function createSafeStorageVault({ safeStorage, filePath } = {}) {
-  if (!safeStorage || typeof safeStorage.isEncryptionAvailable !== 'function') {
-    throw new Error('safeStorage is not available');
-  }
+function createSafeStorageVault({ safeStorage, filePath, platformId } = {}) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error('A vault file path is required');
   }
-  if (safeStorage.isEncryptionAvailable() !== true) {
-    throw new Error('OS-backed secret encryption is unavailable');
-  }
-  if (typeof safeStorage.getSelectedStorageBackend === 'function') {
-    const backend = safeStorage.getSelectedStorageBackend();
-    if (backend === 'basic_text') {
-      throw new Error('OS-backed secret encryption is unavailable (basic_text backend)');
+  function assertUsable() {
+    const status = inspectSafeStorage({ safeStorage, platformId });
+    if (!status.ok) {
+      throw new Error(status.reason || 'OS-backed secret encryption is unavailable');
     }
+    if (typeof safeStorage.encryptString !== 'function' || typeof safeStorage.decryptString !== 'function') {
+      throw new Error('safeStorage encrypt/decrypt methods are unavailable');
+    }
+    return status;
   }
 
-  return new SecretVault({
+  const initial = assertUsable();
+  const vault = new SecretVault({
     filePath,
-    encrypt: value => safeStorage.encryptString(value),
-    decrypt: buffer => safeStorage.decryptString(buffer),
+    encrypt: value => {
+      assertUsable();
+      return safeStorage.encryptString(value);
+    },
+    decrypt: buffer => {
+      assertUsable();
+      return safeStorage.decryptString(buffer);
+    },
   });
+  vault.backend = initial.label || initial.backend;
+  return vault;
 }
 
 module.exports = { createSafeStorageVault };
