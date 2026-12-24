@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` and `E1-02`–`E1-04` are `REVIEW` (`E1-02`/`E1-03` committed at `f86f6c6`; `E1-04` uncommitted). Next up: `E1-05` (and user decision on `E1-01`).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` and `E1-02`–`E1-05` are `REVIEW` (`E1-02`/`E1-03` at `f86f6c6`, `E1-04` at `b54dbae`, `E1-05` uncommitted). Next up: `E1-01` license choice (user decision), or review/start `E2-01` (depends on `E1-05` review).
 
 ---
 
@@ -901,16 +901,16 @@ Extend `safeStorage` handling to all three OSes. Reject `basic_text`. Add backen
 **Security:** fail closed, never downgrade.
 
 #### E1-05 — Connector threat model
-**P0 · TODO · depends: none**
+**P0 · REVIEW · depends: none**
 
 Write `docs/security/connectors-threat-model.md` covering assets, adversaries, trust boundaries, threats, and mitigations mapped to cards.
 
 **Done when:**
-- [ ] Assets: refresh tokens, email bodies, calendar data, audit log, memory.
-- [ ] Adversaries: malicious sender, malicious OAuth app, local malware, network attacker, compromised dependency, shoulder surfer.
-- [ ] Threats include token theft, scope creep, prompt injection, tracking pixels, SSRF, log leakage, CSRF on loopback, replay, audit tampering, and supply chain.
-- [ ] Each threat maps to a mitigation and a test.
-- [ ] Residual risks are stated.
+- [x] Assets: refresh tokens, email bodies, calendar data, audit log, memory.
+- [x] Adversaries: malicious sender, malicious OAuth app, local malware, network attacker, compromised dependency, shoulder surfer.
+- [x] Threats include token theft, scope creep, prompt injection, tracking pixels, SSRF, log leakage, CSRF on loopback, replay, audit tampering, and supply chain.
+- [x] Each threat maps to a mitigation and a test.
+- [x] Residual risks are stated.
 
 **Tests:** review checklist; security gate in section 8.
 **Security:** this document is required before any write scope is enabled.
@@ -1479,7 +1479,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E1-02 | Documentation truth pass | P0 | REVIEW | E0-04, E0-06 |
 | E1-03 | Dependency and runtime hygiene | P0 | REVIEW | none |
 | E1-04 | Cross-platform secret storage | P0 | REVIEW | E0-01 |
-| E1-05 | Connector threat model | P0 | TODO | none |
+| E1-05 | Connector threat model | P0 | REVIEW | none |
 | E2-01 | Connector interfaces and registry | P1 | TODO | E1-05 |
 | E2-02 | OAuth PKCE loopback | P1 | TODO | E2-01 |
 | E2-03 | Token vault and lifecycle | P1 | TODO | E2-02, E1-04 |
@@ -1935,6 +1935,20 @@ Append new entries at the bottom. Never rewrite history.
   - Live Electron smoke tests on real macOS Keychain and Linux libsecret/KWallet (matrix covered with fake `safeStorage`).
   - Local `FixtureProvider` remains enabled when `integrationVault` is `null` (real credentialed connectors begin in Epic `E2` and must refuse to run without a vault).
 - **Next:** Move to `E1-05` (Connector threat model) and wait for `E1-01` license decision.
+- **Blocked:** None.
+
+### 2026-12-24 — E1-05 Connector threat model (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `b54dbae`)
+- **Did:**
+  - Created `docs/security/connectors-threat-model.md` covering all 5 required assets (`A1`–`A5`), all 6 adversaries (`ADV-1`–`ADV-6`), trust-boundary Mermaid diagram, 12 threats (`T1`–`T12`: token theft, scope creep, prompt injection, tracking pixels, SSRF, log leakage, CSRF on loopback, replay, audit tampering, supply chain, cloud exfiltration, malicious MIME/DoS/XSS) mapped to mitigations, cards, and verified existing/planned test files, 8 residual risks (including unencrypted `memory-store.js`), and Gate 2/3/4 pre-write-scope checklist.
+- **Verified:**
+  - Cross-checked all 23 cited existing test filenames against `jarvis/tests/` and checked `jarvis/renderer/index.html` line 6 CSP (`img-src 'self' data: blob:`, `connect-src 'self' http://localhost:* http://127.0.0.1:*`).
+- **Not verified:**
+  - Docs-only change; `npm test` not re-run (unchanged since `b54dbae`: `620` tests, `619` pass, `0` fail, `1` skipped).
+  - Planned `E2`–`E5` connector tests and code do not exist yet; marked clearly as **Planned** in the threat matrix.
+- **Next:** Review `E1-05`, resolve `E1-01` license choice (`MIT`, `Apache-2.0`, or proprietary), and commit/push `E1` before starting `E2-01`.
 - **Blocked:** None.
 
 ### Session entry template
