@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and **Epic `E1` (`E1-01`–`E1-05`)** are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09` remain `REVIEW`. Next up: commit `E1` closure and start **Epic `E2` (`E2-01` — Connector interfaces and registry)**.
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09` and `E2-01` are `REVIEW` (`E2-01` uncommitted on top of `f519e66`). Next up: review/commit `E2-01`, then **`E2-02`** (OAuth PKCE loopback flow) and **`E2-04`** (Google HTTP client).
 
 ---
 
@@ -918,15 +918,15 @@ Write `docs/security/connectors-threat-model.md` covering assets, adversaries, t
 ### Epic E2 — Connector platform (P0/P1)
 
 #### E2-01 — Connector interfaces and registry
-**P1 · TODO · depends: E1-05**
+**P1 · REVIEW · depends: E1-05**
 
 Create `core/connectors/connector.js` and `registry.js`. Define `connect`, `disconnect`, `status`, `scopes`, `read`, and `write` contracts. Register Gmail and Calendar as providers.
 
 **Done when:**
-- [ ] Interfaces are provider-agnostic.
-- [ ] Registry rejects duplicate IDs and unknown providers.
-- [ ] Every operation declares its required scope and risk.
-- [ ] Connectors receive injected HTTP, vault, clock, and audit dependencies.
+- [x] Interfaces are provider-agnostic.
+- [x] Registry rejects duplicate IDs and unknown providers.
+- [x] Every operation declares its required scope and risk.
+- [x] Connectors receive injected HTTP, vault, clock, and audit dependencies.
 
 **Tests:** registry tests; contract tests with a fake provider.
 **Security:** no connector imports Electron or reads `process.env` directly.
@@ -1480,7 +1480,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E1-03 | Dependency and runtime hygiene | P0 | DONE | none |
 | E1-04 | Cross-platform secret storage | P0 | DONE | E0-01 |
 | E1-05 | Connector threat model | P0 | DONE | none |
-| E2-01 | Connector interfaces and registry | P1 | TODO | E1-05 |
+| E2-01 | Connector interfaces and registry | P1 | REVIEW | E1-05 |
 | E2-02 | OAuth PKCE loopback | P1 | TODO | E2-01 |
 | E2-03 | Token vault and lifecycle | P1 | TODO | E2-02, E1-04 |
 | E2-04 | Google HTTP client | P1 | TODO | E2-01 |
@@ -1981,6 +1981,23 @@ Append new entries at the bottom. Never rewrite history.
   - Pre-release legal review of bundled binaries under `jarvis/bin/` (`espeak-ng` GPL-3.0, VC++ DLLs, model weights) remains tracked for `E9-01` in `THIRD_PARTY_NOTICES.md`.
   - Non-blocking Node.js 20 deprecation warning on pinned `actions/checkout` and `actions/setup-node` SHAs remains for a future workflow bump.
 - **Next:** Commit `TASKS.md` & `AGENTS.md` closure and start **Epic `E2` (`E2-01` — Connector interfaces and registry)**.
+- **Blocked:** None.
+
+### 2026-12-24 — E2-01 Connector interfaces and registry (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `f519e66`)
+- **Did:**
+  - Added `jarvis/core/connectors/connector.js` defining the 6-method contract (`connect`, `disconnect`, `status`, `scopes`, `read`, `write`), `RISK_LEVELS` (`read`/`write`/`destructive`), `CONNECTOR_TAINT` (`external`), `assertDependencies` (`http`/`vault`/`clock`/`audit`), `validateOperationSpec` (requires `scope`, `risk`, `kind`; blocks `write` claiming `read` risk; marks `untrusted: true` and `taint: 'external'`), and `validateConnector`/`assertConnector`.
+  - Added `jarvis/core/connectors/registry.js` (`ConnectorRegistry` + `createDefaultConnectorRegistry`) backed by `Map` (rejects duplicate IDs, mismatched factory IDs, unknown/prototype IDs, non-function factories) and registering `gmail` and `calendar` with frozen injected deps (no unguarded `invoke()` method).
+  - Added fail-closed provider skeletons `jarvis/core/connectors/gmail.js` (`gmail_list_unread`, `gmail_search`, `gmail_get_thread`, `gmail_archive`, `gmail_label`, `gmail_create_draft`, `gmail_send`) and `jarvis/core/connectors/calendar.js` (`calendar_list`, `calendar_events_today`, `calendar_events_range`, `calendar_create_event`, `calendar_update_event`) matching `TASKS.md` §4.7 scopes.
+  - Added `jarvis/tests/connector-registry.test.js` covering contract validation, fake provider dependency injection, duplicate/unknown/prototype rejections, default Gmail/Calendar registration and fail-closed stubs, and static check ensuring zero `electron`, `process.env`, or `process.platform` references in `jarvis/core/connectors/*.js`.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows (`node v24.21.0`): `623` tests, `622` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in).
+- **Not verified:**
+  - Real OAuth, HTTP client, token vault, and provider operations are intentionally unimplemented until `E2-02`–`E5-04`.
+  - Not yet pushed/verified on GitHub Actions CI.
+- **Next:** Review/commit `E2-01`, then start `E2-02` (OAuth PKCE loopback flow) or `E2-04` (Google HTTP client).
 - **Blocked:** None.
 
 ### Session entry template
