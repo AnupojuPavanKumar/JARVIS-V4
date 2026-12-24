@@ -114,6 +114,6 @@ Blocked:
 
 ## Current focus
 
-**Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on CI run `51287105282`). `S1-01`–`S1-09` and `E1-02`–`E1-05` are `REVIEW`.** Next up: `E1-01` license choice (user decision) and `E1` review/push before `E2-01`.
+**Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on CI run `51287105282`). `S1-01`–`S1-09` and `E1-01`–`E1-05` are `REVIEW`.** Next up: commit/review/push `E1` and start `E2-01`.
 
 If `TASKS.md` and this file disagree, `TASKS.md` wins. Fix this file in the same change.

@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` and `E1-02`–`E1-05` are `REVIEW` (`E1-02`/`E1-03` at `f86f6c6`, `E1-04` at `b54dbae`, `E1-05` uncommitted). Next up: `E1-01` license choice (user decision), or review/start `E2-01` (depends on `E1-05` review).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` and **all of Epic `E1` (`E1-01`–`E1-05`)** are `REVIEW` (`E1-02`/`E1-03` at `f86f6c6`, `E1-04` at `b54dbae`, `E1-05` at `b9f6305`, `E1-01` uncommitted). Next up: commit/review/push `E1` and start `E2-01`.
 
 ---
 
@@ -843,15 +843,15 @@ Add `.github/workflows/ci.yml` with a `windows-latest`, `macos-latest`, and `ubu
 ### Epic E1 — Security and repository baseline (P0)
 
 #### E1-01 — License decision and file
-**P0 · TODO · depends: user decision**
+**P0 · REVIEW · depends: user decision**
 
 Choose MIT, Apache-2.0, or proprietary. Add a root `LICENSE` (or `COPYING` for proprietary terms). Align `jarvis/package.json`, README, and any NOTICE file.
 
 **Done when:**
-- [ ] One license is declared consistently in all locations.
-- [ ] A root license file exists.
-- [ ] Third-party notices are present if required.
-- [ ] README no longer gives a contradictory description.
+- [x] One license is declared consistently in all locations.
+- [x] A root license file exists.
+- [x] Third-party notices are present if required.
+- [x] README no longer gives a contradictory description.
 
 **Tests:** none; review the files.
 **Security:** legal clarity is part of distribution safety.
@@ -1475,7 +1475,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E0-07 | Platform hygiene guard | P0 | DONE | E0-01 |
 | E0-08 | Packaging matrix | P0 | DONE | E0-01, E0-05 |
 | E0-09 | CI matrix | P0 | DONE | E0-07, E0-08 |
-| E1-01 | License decision and file | P0 | TODO | user decision |
+| E1-01 | License decision and file | P0 | REVIEW | user decision |
 | E1-02 | Documentation truth pass | P0 | REVIEW | E0-04, E0-06 |
 | E1-03 | Dependency and runtime hygiene | P0 | REVIEW | none |
 | E1-04 | Cross-platform secret storage | P0 | REVIEW | E0-01 |
@@ -1949,6 +1949,23 @@ Append new entries at the bottom. Never rewrite history.
   - Docs-only change; `npm test` not re-run (unchanged since `b54dbae`: `620` tests, `619` pass, `0` fail, `1` skipped).
   - Planned `E2`–`E5` connector tests and code do not exist yet; marked clearly as **Planned** in the threat matrix.
 - **Next:** Review `E1-05`, resolve `E1-01` license choice (`MIT`, `Apache-2.0`, or proprietary), and commit/push `E1` before starting `E2-01`.
+- **Blocked:** None.
+
+### 2026-12-24 — E1-01 License decision and file (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `b9f6305`)
+- **Did:**
+  - User chose **MIT** for open-source distribution.
+  - Added root `LICENSE` (`MIT License`, `Copyright (c) 2026 JARVIS Systems`, matching `jarvis/package.json` `author`).
+  - Added `THIRD_PARTY_NOTICES.md` listing production npm deps and vendored renderer assets (from `jarvis/package-lock.json` and `jarvis/renderer/vendor/human/LICENSE`) and flagging bundled Windows binaries (`whisper.cpp`, `piper`, VC++ DLLs, and `espeak-ng` GPL review) for pre-release review (`E9-01`).
+  - Updated `README.md` `License` section to replace the contradictory "educational and personal use" wording with MIT + links to `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+- **Verified:**
+  - `jarvis/package.json`, `jarvis/package-lock.json`, root `LICENSE`, and `README.md` all declare `MIT`.
+- **Not verified:**
+  - Exact upstream license texts for bundled binaries under `jarvis/bin/` (`whisper.cpp`, `piper`, `espeak-ng`, VC++ DLLs, model weights) were not fetched/reviewed; flagged explicitly in `THIRD_PARTY_NOTICES.md` for `E9-01` before public binary release.
+  - Docs/license-only change; `npm test` not re-run (unchanged since `b54dbae`: `620` tests, `619` pass, `0` fail, `1` skipped).
+- **Next:** Commit `E1-01`, review/push Epic `E1` (`f86f6c6`, `b54dbae`, `b9f6305`, `E1-01`), then start `E2-01`.
 - **Blocked:** None.
 
 ### Session entry template

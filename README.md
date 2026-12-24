@@ -317,4 +317,4 @@ Task state, memory, scheduler data, integration fixtures, document indexes, brow
 
 ## License
 
-This project is intended for educational and personal use. See `jarvis/package.json` for the declared license.
+Licensed under the **MIT License**. See [LICENSE](LICENSE) for details and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party dependencies, vendored assets, and bundled binaries.
