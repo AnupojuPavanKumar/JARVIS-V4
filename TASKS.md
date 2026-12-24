@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) is `DONE` (Gate 1 passed on GitHub Actions run `51287105282`). `S1-01`–`S1-09` and **all of Epic `E1` (`E1-01`–`E1-05`)** are `REVIEW` (`E1-02`/`E1-03` at `f86f6c6`, `E1-04` at `b54dbae`, `E1-05` at `b9f6305`, `E1-01` uncommitted). Next up: commit/review/push `E1` and start `E2-01`.
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and **Epic `E1` (`E1-01`–`E1-05`)** are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09` remain `REVIEW`. Next up: commit `E1` closure and start **Epic `E2` (`E2-01` — Connector interfaces and registry)**.
 
 ---
 
@@ -843,7 +843,7 @@ Add `.github/workflows/ci.yml` with a `windows-latest`, `macos-latest`, and `ubu
 ### Epic E1 — Security and repository baseline (P0)
 
 #### E1-01 — License decision and file
-**P0 · REVIEW · depends: user decision**
+**P0 · DONE · depends: user decision**
 
 Choose MIT, Apache-2.0, or proprietary. Add a root `LICENSE` (or `COPYING` for proprietary terms). Align `jarvis/package.json`, README, and any NOTICE file.
 
@@ -857,7 +857,7 @@ Choose MIT, Apache-2.0, or proprietary. Add a root `LICENSE` (or `COPYING` for p
 **Security:** legal clarity is part of distribution safety.
 
 #### E1-02 — Documentation truth pass
-**P0 · REVIEW · depends: E0-04, E0-06**
+**P0 · DONE · depends: E0-04, E0-06**
 
 Correct the test count, platform claims, PDF wording, cloud-model wording, and Windows-only instructions.
 
@@ -872,7 +872,7 @@ Correct the test count, platform claims, PDF wording, cloud-model wording, and W
 **Security:** docs must not imply a security property that the code does not provide.
 
 #### E1-03 — Dependency and runtime hygiene
-**P0 · REVIEW · depends: none**
+**P0 · DONE · depends: none**
 
 Remove or justify the root `better-sqlite3` dependency. Add `engines.node`. Keep one lockfile per package. Decide whether the cloud tier is implemented or explicitly reserved; if reserved, fail closed when the env var is set without an adapter.
 
@@ -886,7 +886,7 @@ Remove or justify the root `better-sqlite3` dependency. Add `engines.node`. Keep
 **Security:** fewer dependencies means a smaller supply chain.
 
 #### E1-04 — Cross-platform secret storage matrix
-**P0 · REVIEW · depends: E0-01**
+**P0 · DONE · depends: E0-01**
 
 Extend `safeStorage` handling to all three OSes. Reject `basic_text`. Add backend-specific tests and UI reasons.
 
@@ -901,7 +901,7 @@ Extend `safeStorage` handling to all three OSes. Reject `basic_text`. Add backen
 **Security:** fail closed, never downgrade.
 
 #### E1-05 — Connector threat model
-**P0 · REVIEW · depends: none**
+**P0 · DONE · depends: none**
 
 Write `docs/security/connectors-threat-model.md` covering assets, adversaries, trust boundaries, threats, and mitigations mapped to cards.
 
@@ -1475,11 +1475,11 @@ Update this table whenever a card changes status. The card body is authoritative
 | E0-07 | Platform hygiene guard | P0 | DONE | E0-01 |
 | E0-08 | Packaging matrix | P0 | DONE | E0-01, E0-05 |
 | E0-09 | CI matrix | P0 | DONE | E0-07, E0-08 |
-| E1-01 | License decision and file | P0 | REVIEW | user decision |
-| E1-02 | Documentation truth pass | P0 | REVIEW | E0-04, E0-06 |
-| E1-03 | Dependency and runtime hygiene | P0 | REVIEW | none |
-| E1-04 | Cross-platform secret storage | P0 | REVIEW | E0-01 |
-| E1-05 | Connector threat model | P0 | REVIEW | none |
+| E1-01 | License decision and file | P0 | DONE | user decision |
+| E1-02 | Documentation truth pass | P0 | DONE | E0-04, E0-06 |
+| E1-03 | Dependency and runtime hygiene | P0 | DONE | none |
+| E1-04 | Cross-platform secret storage | P0 | DONE | E0-01 |
+| E1-05 | Connector threat model | P0 | DONE | none |
 | E2-01 | Connector interfaces and registry | P1 | TODO | E1-05 |
 | E2-02 | OAuth PKCE loopback | P1 | TODO | E2-01 |
 | E2-03 | Token vault and lifecycle | P1 | TODO | E2-02, E1-04 |
@@ -1966,6 +1966,21 @@ Append new entries at the bottom. Never rewrite history.
   - Exact upstream license texts for bundled binaries under `jarvis/bin/` (`whisper.cpp`, `piper`, `espeak-ng`, VC++ DLLs, model weights) were not fetched/reviewed; flagged explicitly in `THIRD_PARTY_NOTICES.md` for `E9-01` before public binary release.
   - Docs/license-only change; `npm test` not re-run (unchanged since `b54dbae`: `620` tests, `619` pass, `0` fail, `1` skipped).
 - **Next:** Commit `E1-01`, review/push Epic `E1` (`f86f6c6`, `b54dbae`, `b9f6305`, `E1-01`), then start `E2-01`.
+- **Blocked:** None.
+
+### 2026-12-24 — Epic E1 Closed (DONE, CI Run 51612150653 Green 6/6)
+
+- **Agent:** Antigravity
+- **Commit:** pending (docs closure on top of `56a5afe`)
+- **Did:**
+  - Transitioned `E1-01`–`E1-05` from `REVIEW` to `DONE` after GitHub Actions run `51612150653` passed all 6 jobs on `56a5afe`.
+- **Verified:**
+  - GitHub Actions run `51612150653` (`56a5afe`): **6/6 green** — `Test (windows-latest)` (1m52s), `Test (macos-latest)` (1m33s), `Test (ubuntu-latest)` (1m5s), `Package (windows-latest)` (49s), `Package (macos-latest)` (3m21s), `Package (ubuntu-latest)` (1m59s), including `npm ci --engine-strict`, `safe-storage-matrix.test.js`, `npm audit --omit=dev --audit-level=high`, and Electron smoke suites.
+- **Not verified:**
+  - Live macOS Keychain / Linux `libsecret` / KWallet (fakes tested in CI).
+  - Pre-release legal review of bundled binaries under `jarvis/bin/` (`espeak-ng` GPL-3.0, VC++ DLLs, model weights) remains tracked for `E9-01` in `THIRD_PARTY_NOTICES.md`.
+  - Non-blocking Node.js 20 deprecation warning on pinned `actions/checkout` and `actions/setup-node` SHAs remains for a future workflow bump.
+- **Next:** Commit `TASKS.md` & `AGENTS.md` closure and start **Epic `E2` (`E2-01` — Connector interfaces and registry)**.
 - **Blocked:** None.
 
 ### Session entry template
