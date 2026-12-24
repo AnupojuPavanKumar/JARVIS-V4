@@ -75,6 +75,19 @@ test('manual facts win conflicts with semantic extraction and stay in one store'
     const preferences = (await store.list()).filter(record => record.type === 'preference');
     assert.equal(preferences.length, 1);
     assert.equal(preferences[0].source.kind, 'manual');
+
+    // Same-timestamp conversation + manual writes must merge instead of colliding on ID.
+    const sameClock = new MemoryStore({ baseDir: tempDir(), now: () => 1700000000000 });
+    try {
+      await sameClock.init();
+      await sameClock.add({ text: 'User prefers tabs', source: { kind: 'conversation', sessionId: 's2' } });
+      await sameClock.addManual({ text: 'User prefers tabs' });
+      const merged = await sameClock.list();
+      assert.equal(merged.length, 1);
+      assert.equal(merged[0].source.kind, 'manual');
+    } finally {
+      fs.rmSync(sameClock.baseDir, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -398,7 +398,7 @@ class MemoryStore {
       const record = normalizeRecord(input, {
         now: this.now(),
         source,
-        id: options.id || (input && input.id) || null,
+        id: options.id || (input && input.id) || this.idFactory(),
       });
       if (!isValidMemoryId(record.id)) record.id = makeMemoryId();
       if (this.records.some(existing => existing.id === record.id)) {
