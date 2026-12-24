@@ -35,6 +35,9 @@ class ConnectorRegistry {
     for (const op of operations) {
       operationMap.set(op.name, op);
     }
+    if (this._providers.has(id)) {
+      throw new Error(`Duplicate connector provider id: ${id}`);
+    }
     this._providers.set(id, Object.freeze({ id, connector, operations, operationMap }));
     return connector;
   }

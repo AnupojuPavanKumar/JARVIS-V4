@@ -57,7 +57,7 @@ function safeAudit(audit, action, detail, verdict) {
   }
 }
 
-async function postForm(url, params, { fetchImpl, timeoutMs }) {
+async function postFormWithJson(url, params, { fetchImpl, timeoutMs }) {
   if (typeof fetchImpl !== 'function') {
     throw new TypeError('A fetch implementation is required');
   }
@@ -65,7 +65,7 @@ async function postForm(url, params, { fetchImpl, timeoutMs }) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   if (typeof timer.unref === 'function') timer.unref();
   try {
-    return await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -75,6 +75,14 @@ async function postForm(url, params, { fetchImpl, timeoutMs }) {
       redirect: 'error',
       signal: controller.signal,
     });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      payload = null;
+    }
+    return { response, payload };
   } finally {
     clearTimeout(timer);
   }
@@ -109,6 +117,19 @@ class TokenVault {
     this._inFlightRefresh = new Map();
     this._generations = new Map();
     this._clearedGen = new Map();
+    this._writeQueues = new Map();
+  }
+
+  _enqueueWrite(accountId, task) {
+    const previous = this._writeQueues.get(accountId) || Promise.resolve();
+    const run = previous.then(task, task);
+    const tail = run.catch(() => {});
+    this._writeQueues.set(accountId, tail);
+    return run.finally(() => {
+      if (this._writeQueues.get(accountId) === tail) {
+        this._writeQueues.delete(accountId);
+      }
+    });
   }
 
   _gen(accountId) {
@@ -136,10 +157,15 @@ class TokenVault {
       || typeof parsed.refreshToken !== 'string'
       || !parsed.refreshToken
       || typeof parsed.clientId !== 'string'
-      || !parsed.clientId) {
+      || !parsed.clientId
+      || (parsed.scopes !== undefined
+        && (!Array.isArray(parsed.scopes) || !parsed.scopes.every(scope => typeof scope === 'string')))) {
       throw new Error('Stored token record has an invalid schema');
     }
-    return parsed;
+    return {
+      ...parsed,
+      scopes: Array.isArray(parsed.scopes) ? parsed.scopes : [],
+    };
   }
 
   async saveTokens(accountId, {
@@ -173,17 +199,22 @@ class TokenVault {
       scopes: cleanScopes,
       updatedAt: new Date(nowMs).toISOString(),
     };
-    await this.vault.set(vaultKeyFor(accountId), JSON.stringify(record));
-    if (this._gen(accountId) !== saveGen) {
-      if (this._clearedGen.get(accountId) === this._gen(accountId)) {
-        await this.vault.delete(vaultKeyFor(accountId));
+    await this._enqueueWrite(accountId, async () => {
+      if (this._gen(accountId) !== saveGen) {
+        throw new Error('Account tokens changed while saving');
       }
-      throw new Error('Account tokens changed while saving');
-    }
-    this._accessTokens.set(accountId, {
-      accessToken,
-      expiresAt: positiveExpiryMs(expiresIn, nowMs),
-      scopes: cleanScopes,
+      await this.vault.set(vaultKeyFor(accountId), JSON.stringify(record));
+      if (this._gen(accountId) !== saveGen) {
+        if (this._clearedGen.get(accountId) === this._gen(accountId)) {
+          await this.vault.delete(vaultKeyFor(accountId));
+        }
+        throw new Error('Account tokens changed while saving');
+      }
+      this._accessTokens.set(accountId, {
+        accessToken,
+        expiresAt: positiveExpiryMs(expiresIn, nowMs),
+        scopes: cleanScopes,
+      });
     });
     safeAudit(this.audit, 'TOKEN_STORE', `account=${accountId} scopes=${cleanScopes.length}`, 'ALLOWED');
     return this.getRedactedStatus(accountId);
@@ -204,6 +235,9 @@ class TokenVault {
     }
 
     const startGen = this._gen(accountId);
+    if (this._clearedGen.get(accountId) === startGen) {
+      throw new Error(`Account "${accountId}" has been revoked or deleted`);
+    }
     const refreshPromise = (async () => {
       const record = await this._readRecord(accountId);
       if (!record) {
@@ -211,22 +245,21 @@ class TokenVault {
       }
 
       let response;
+      let payload;
       try {
-        response = await postForm(GOOGLE_TOKEN_ENDPOINT, {
+        ({ response, payload } = await postFormWithJson(GOOGLE_TOKEN_ENDPOINT, {
           client_id: record.clientId,
           refresh_token: record.refreshToken,
           grant_type: 'refresh_token',
-        }, { fetchImpl: this.fetchImpl, timeoutMs: REFRESH_TIMEOUT_MS });
+        }, { fetchImpl: this.fetchImpl, timeoutMs: REFRESH_TIMEOUT_MS }));
       } catch {
         safeAudit(this.audit, 'TOKEN_REFRESH', `account=${accountId} code=network-error`, 'ERROR');
         throw new Error('Token refresh failed due to a network or timeout error');
       }
 
-      let payload = null;
-      try {
-        payload = await response.json();
-      } catch {
-        payload = null;
+      if (this._gen(accountId) !== startGen) {
+        safeAudit(this.audit, 'TOKEN_REFRESH', `account=${accountId} code=discarded-after-change`, 'DENY');
+        throw new Error('Account was revoked, deleted, or re-authenticated during token refresh');
       }
 
       if (!response.ok) {
@@ -243,35 +276,35 @@ class TokenVault {
         throw new Error('Token refresh response was missing access_token');
       }
 
-      if (this._gen(accountId) !== startGen) {
-        safeAudit(this.audit, 'TOKEN_REFRESH', `account=${accountId} code=discarded-after-change`, 'DENY');
-        throw new Error('Account was revoked, deleted, or re-authenticated during token refresh');
-      }
-
       const refreshedAt = this.clock();
       const nextRefresh = typeof payload.refresh_token === 'string' && payload.refresh_token
         ? payload.refresh_token
         : record.refreshToken;
-      if (nextRefresh !== record.refreshToken) {
-        await this.vault.set(vaultKeyFor(accountId), JSON.stringify({
-          ...record,
-          refreshToken: nextRefresh,
-          updatedAt: new Date(refreshedAt).toISOString(),
-        }));
+      await this._enqueueWrite(accountId, async () => {
         if (this._gen(accountId) !== startGen) {
-          // Only remove the rotated record if the latest operation is still a revoke/delete.
-          if (this._clearedGen.get(accountId) === this._gen(accountId)) {
-            await this.vault.delete(vaultKeyFor(accountId));
-          }
           safeAudit(this.audit, 'TOKEN_REFRESH', `account=${accountId} code=discarded-after-change`, 'DENY');
           throw new Error('Account was revoked, deleted, or re-authenticated during token refresh');
         }
-      }
-
-      this._accessTokens.set(accountId, {
-        accessToken: payload.access_token,
-        expiresAt: positiveExpiryMs(payload.expires_in, refreshedAt),
-        scopes: record.scopes,
+        if (nextRefresh !== record.refreshToken) {
+          await this.vault.set(vaultKeyFor(accountId), JSON.stringify({
+            ...record,
+            refreshToken: nextRefresh,
+            updatedAt: new Date(refreshedAt).toISOString(),
+          }));
+          if (this._gen(accountId) !== startGen) {
+            // Only remove the rotated record if the latest operation is still a revoke/delete.
+            if (this._clearedGen.get(accountId) === this._gen(accountId)) {
+              await this.vault.delete(vaultKeyFor(accountId));
+            }
+            safeAudit(this.audit, 'TOKEN_REFRESH', `account=${accountId} code=discarded-after-change`, 'DENY');
+            throw new Error('Account was revoked, deleted, or re-authenticated during token refresh');
+          }
+        }
+        this._accessTokens.set(accountId, {
+          accessToken: payload.access_token,
+          expiresAt: positiveExpiryMs(payload.expires_in, refreshedAt),
+          scopes: record.scopes,
+        });
       });
       safeAudit(this.audit, 'TOKEN_REFRESH', `account=${accountId}`, 'ALLOWED');
       return payload.access_token;
@@ -289,15 +322,17 @@ class TokenVault {
 
   async revoke(accountId) {
     assertAccountId(accountId);
-    this._bumpGen(accountId, { cleared: true });
+    const revokeGen = this._bumpGen(accountId, { cleared: true });
     const cached = this._accessTokens.get(accountId);
     // Drop the in-memory token before awaiting Google's HTTP revoke call.
     this._accessTokens.delete(accountId);
     let record = null;
+    let readError = null;
     try {
       record = await this._readRecord(accountId);
     } catch {
       record = null;
+      readError = 'Stored token record could not be read for remote revocation';
     }
 
     const tokenToRevoke = (record && record.refreshToken) || (cached && cached.accessToken) || null;
@@ -305,7 +340,7 @@ class TokenVault {
     let remoteError = null;
     if (tokenToRevoke) {
       try {
-        const response = await postForm(GOOGLE_REVOKE_ENDPOINT, {
+        const { response } = await postFormWithJson(GOOGLE_REVOKE_ENDPOINT, {
           token: tokenToRevoke,
         }, { fetchImpl: this.fetchImpl, timeoutMs: REVOKE_TIMEOUT_MS });
         if (response.ok) {
@@ -316,25 +351,41 @@ class TokenVault {
       } catch {
         remoteError = 'Google revoke failed due to a network or timeout error';
       }
+    } else if (readError) {
+      remoteRevoked = false;
+      remoteError = readError;
     } else {
       remoteRevoked = true;
     }
 
-    // Always clear local credentials even when remote revoke fails.
-    this._accessTokens.delete(accountId);
-    await this.vault.delete(vaultKeyFor(accountId));
-    safeAudit(this.audit, 'TOKEN_REVOKE', `account=${accountId} remoteRevoked=${remoteRevoked}`, remoteRevoked ? 'ALLOWED' : 'WARN');
+    // Clear local credentials only if no newer saveTokens() superseded this revoke.
+    const localCleared = await this._enqueueWrite(accountId, async () => {
+      if (this._gen(accountId) !== revokeGen) return false;
+      this._accessTokens.delete(accountId);
+      await this.vault.delete(vaultKeyFor(accountId));
+      return true;
+    });
+    safeAudit(
+      this.audit,
+      'TOKEN_REVOKE',
+      `account=${accountId} remoteRevoked=${remoteRevoked} localCleared=${localCleared}`,
+      remoteRevoked ? 'ALLOWED' : 'WARN'
+    );
 
     return remoteRevoked
-      ? { ok: true, remoteRevoked: true, localCleared: true }
-      : { ok: false, remoteRevoked: false, localCleared: true, error: remoteError };
+      ? { ok: true, remoteRevoked: true, localCleared }
+      : { ok: false, remoteRevoked: false, localCleared, error: remoteError };
   }
 
   async deleteAccount(accountId) {
     assertAccountId(accountId);
-    this._bumpGen(accountId, { cleared: true });
+    const deleteGen = this._bumpGen(accountId, { cleared: true });
     this._accessTokens.delete(accountId);
-    await this.vault.delete(vaultKeyFor(accountId));
+    await this._enqueueWrite(accountId, async () => {
+      if (this._gen(accountId) !== deleteGen) return;
+      this._accessTokens.delete(accountId);
+      await this.vault.delete(vaultKeyFor(accountId));
+    });
     let cleanup;
     try {
       cleanup = await this.deleteLocalData(accountId);

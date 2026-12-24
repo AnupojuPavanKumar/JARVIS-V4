@@ -300,3 +300,171 @@ test('E2-03 invalid_grant clears cache, pending revoke blocks token reuse, and s
   assert.equal(await tokens.getAccessToken('acct_save'), 'at-fresh');
   assert.equal(JSON.parse(await underlying.get(vaultKeyFor('acct_save'))).refreshToken, 'rt-fresh');
 });
+
+test('E2-03 review regressions: schema scopes, stalled body timeout, overlapping saves, cleared gen, revoke races', async t => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const vaultPath = path.join(dir, 'tokens.json');
+  const underlying = createSafeStorageVault({
+    safeStorage: makeFakeSafeStorage(),
+    platformId: 'win32',
+    filePath: vaultPath,
+  });
+  await underlying.init();
+
+  // 1. Invalid scopes schema is rejected; missing scopes normalizes to [].
+  await underlying.set(vaultKeyFor('bad_scopes'), JSON.stringify({
+    version: 1,
+    clientId: 'c1',
+    refreshToken: 'rt-1',
+    scopes: 'gmail.readonly',
+  }));
+  const basic = new TokenVault({ vault: underlying });
+  await assert.rejects(() => basic.getAccessToken('bad_scopes'), /invalid schema/i);
+  const badStatus = await basic.getRedactedStatus('bad_scopes');
+  assert.equal(badStatus.hasRefreshToken, false);
+  assert.deepEqual(badStatus.scopes, []);
+
+  // Revoke on an unreadable/corrupt record with no cached access token returns remoteRevoked: false.
+  const corruptRevoke = await basic.revoke('bad_scopes');
+  assert.equal(corruptRevoke.ok, false);
+  assert.equal(corruptRevoke.remoteRevoked, false);
+  assert.equal(corruptRevoke.localCleared, true);
+  assert.match(corruptRevoke.error, /could not be read/i);
+
+  await underlying.set(vaultKeyFor('no_scopes'), JSON.stringify({
+    version: 1,
+    clientId: 'c1',
+    refreshToken: 'rt-no-scopes',
+  }));
+  const noScopesStatus = await basic.getRedactedStatus('no_scopes');
+  assert.equal(noScopesStatus.hasRefreshToken, true);
+  assert.deepEqual(noScopesStatus.scopes, []);
+
+  // 2. Stalled response.json() body remains governed by REFRESH_TIMEOUT_MS.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const stalled = new TokenVault({
+      vault: underlying,
+      fetchImpl: async (_url, init) => ({
+        ok: true,
+        status: 200,
+        json: () => new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new Error('body-timeout')), { once: true });
+        }),
+      }),
+    });
+    const pending = stalled.getAccessToken('no_scopes', { forceRefresh: true });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(15 * 1000);
+    await assert.rejects(() => pending, /network or timeout/i);
+  } finally {
+    t.mock.timers.reset();
+  }
+
+  // 3. Overlapping saveTokens() + rotation leave the newest refresh token durable on disk after reopen.
+  let releaseSet;
+  const origSet = underlying.set.bind(underlying);
+  let blockFirstSet = true;
+  const wrappedVault = {
+    get: key => underlying.get(key),
+    delete: key => underlying.delete(key),
+    async set(key, value) {
+      if (blockFirstSet) {
+        blockFirstSet = false;
+        await new Promise(resolve => { releaseSet = resolve; });
+      }
+      return origSet(key, value);
+    },
+  };
+  const overlap = new TokenVault({ vault: wrappedVault });
+  const firstSave = overlap.saveTokens('overlap', {
+    clientId: 'c1',
+    accessToken: 'at-old',
+    refreshToken: 'rt-old',
+    expiresIn: 3600,
+    scopes: ['openid'],
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const secondSave = overlap.saveTokens('overlap', {
+    clientId: 'c1',
+    accessToken: 'at-new',
+    refreshToken: 'rt-newest',
+    expiresIn: 3600,
+    scopes: ['openid', 'gmail.readonly'],
+  });
+  releaseSet();
+  await assert.rejects(() => firstSave, /changed while saving/i);
+  await secondSave;
+
+  const reopened = createSafeStorageVault({
+    safeStorage: makeFakeSafeStorage(),
+    platformId: 'win32',
+    filePath: vaultPath,
+  });
+  await reopened.init();
+  assert.equal(JSON.parse(await reopened.get(vaultKeyFor('overlap'))).refreshToken, 'rt-newest');
+
+  // 4. Cleared generation rejects refresh even if a stale record remains on disk, until saveTokens() succeeds.
+  const staleVault = new TokenVault({ vault: underlying });
+  await staleVault.saveTokens('cleared_acct', {
+    clientId: 'c1',
+    accessToken: 'at-1',
+    refreshToken: 'rt-1',
+    expiresIn: 3600,
+  });
+  await staleVault.deleteAccount('cleared_acct');
+  await underlying.set(vaultKeyFor('cleared_acct'), JSON.stringify({
+    version: 1,
+    clientId: 'c1',
+    refreshToken: 'rt-stale-disk',
+    scopes: [],
+  }));
+  await assert.rejects(() => staleVault.getAccessToken('cleared_acct'), /revoked or deleted/i);
+  await staleVault.saveTokens('cleared_acct', {
+    clientId: 'c1',
+    accessToken: 'at-fresh',
+    refreshToken: 'rt-fresh',
+    expiresIn: 3600,
+  });
+  assert.equal(await staleVault.getAccessToken('cleared_acct'), 'at-fresh');
+
+  // 5. Pending revoke does NOT delete newer saveTokens() credentials written while remote revoke waited.
+  let releaseRevoke;
+  const raceVault = new TokenVault({
+    vault: underlying,
+    fetchImpl: async url => {
+      if (url === GOOGLE_REVOKE_ENDPOINT) {
+        await new Promise(resolve => { releaseRevoke = resolve; });
+        return { ok: true, status: 200, async json() { return {}; } };
+      }
+      return { ok: false, status: 400, async json() { return { error: 'invalid_grant' }; } };
+    },
+  });
+  await raceVault.saveTokens('reauth_acct', { clientId: 'c1', accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600 });
+  const pendingRevoke = raceVault.revoke('reauth_acct');
+  await new Promise(resolve => setImmediate(resolve));
+  await raceVault.saveTokens('reauth_acct', { clientId: 'c1', accessToken: 'at-reauth', refreshToken: 'rt-reauth', expiresIn: 3600 });
+  releaseRevoke();
+  const revOut = await pendingRevoke;
+  assert.equal(revOut.localCleared, false);
+  assert.equal(await raceVault.getAccessToken('reauth_acct'), 'at-reauth');
+  assert.equal(JSON.parse(await underlying.get(vaultKeyFor('reauth_acct'))).refreshToken, 'rt-reauth');
+
+  // 6. Stale refresh returning HTTP 400 invalid_grant after saveTokens() must NOT clear the new cached access token.
+  let releaseBadRefresh;
+  const errRaceVault = new TokenVault({
+    vault: underlying,
+    fetchImpl: async () => {
+      await new Promise(resolve => { releaseBadRefresh = resolve; });
+      return { ok: false, status: 400, async json() { return { error: 'invalid_grant' }; } };
+    },
+  });
+  await errRaceVault.saveTokens('err_acct', { clientId: 'c1', accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600 });
+  const staleErrRefresh = errRaceVault.getAccessToken('err_acct', { forceRefresh: true });
+  await new Promise(resolve => setImmediate(resolve));
+  await errRaceVault.saveTokens('err_acct', { clientId: 'c1', accessToken: 'at-new-valid', refreshToken: 'rt-new-valid', expiresIn: 3600 });
+  releaseBadRefresh();
+  await assert.rejects(() => staleErrRefresh, /revoked, deleted, or re-authenticated/i);
+  assert.equal(await errRaceVault.getAccessToken('err_acct'), 'at-new-valid');
+});

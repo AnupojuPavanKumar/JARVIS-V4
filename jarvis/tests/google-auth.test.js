@@ -123,6 +123,9 @@ test('E2-02 OAuth loopback succeeds, exchanges PKCE code, blocks replay, and red
   const audits = [];
   const fetchCalls = [];
   let openedUrl = null;
+  let observedHost = null;
+  let faviconRes = null;
+  let okRes = null;
   let replayResult = null;
 
   const flow = startGoogleOAuthFlow({
@@ -132,15 +135,11 @@ test('E2-02 OAuth loopback succeeds, exchanges PKCE code, blocks replay, and red
     audit: (action, detail, verdict) => audits.push({ action, detail, verdict }),
     openExternal: async url => {
       openedUrl = new URL(url);
-      assert.equal(harness.state.host, CALLBACK_HOST);
+      observedHost = harness.state.host;
       // Unrelated path (e.g. favicon) must not abort the flow.
-      const favicon = await harness.request('/favicon.ico');
-      assert.equal(favicon.statusCode, 404);
+      faviconRes = await harness.request('/favicon.ico');
       const state = openedUrl.searchParams.get('state');
-      const ok = await harness.request(`${CALLBACK_PATH}?code=secret-auth-code&state=${state}`);
-      assert.equal(ok.statusCode, 200);
-      assert.equal(ok.headers['Referrer-Policy'], 'no-referrer');
-      assert.equal(ok.headers['Cache-Control'], 'no-store');
+      okRes = await harness.request(`${CALLBACK_PATH}?code=secret-auth-code&state=${state}`);
       // Replay attempt after the first callback must be rejected and never exchange twice.
       replayResult = await harness.request(`${CALLBACK_PATH}?code=secret-auth-code&state=${state}`);
     },
@@ -164,6 +163,11 @@ test('E2-02 OAuth loopback succeeds, exchanges PKCE code, blocks replay, and red
 
   const result = await flow;
   assert.equal(result.ok, true);
+  assert.equal(observedHost, CALLBACK_HOST);
+  assert.equal(faviconRes.statusCode, 404);
+  assert.equal(okRes.statusCode, 200);
+  assert.equal(okRes.headers['Referrer-Policy'], 'no-referrer');
+  assert.equal(okRes.headers['Cache-Control'], 'no-store');
   assert.equal(result.tokens.accessToken, 'secret-access-token');
   assert.equal(result.tokens.refreshToken, 'secret-refresh-token');
   assert.equal(replayResult.statusCode, 410);
@@ -186,37 +190,63 @@ test('E2-02 OAuth loopback succeeds, exchanges PKCE code, blocks replay, and red
 });
 
 test('E2-02 handles state mismatch, access denial, port conflict, timeout, cancel, and browser error', async () => {
-  // State mismatch closes listener and refuses code exchange.
+  // Invalid fetchImpl fails before opening the loopback listener.
+  const noFetch = createFakeServerHarness();
+  await assert.rejects(
+    () => startGoogleOAuthFlow({
+      clientId: 'c1',
+      scopes: ['openid'],
+      httpModule: noFetch.httpModule,
+      fetchImpl: null,
+      openExternal: async () => { throw new Error('must not open browser'); },
+    }),
+    /fetch implementation/i
+  );
+  assert.equal(noFetch.state.listening, false);
+
+  // State mismatch returns 400 but leaves listener open for a valid callback.
   const mismatch = createFakeServerHarness();
-  let exchanged = false;
+  let mismatchRes = null;
+  let validAfterMismatchRes = null;
+  const mismatchFetchCodes = [];
   const mismatchResult = await startGoogleOAuthFlow({
     clientId: 'c1',
     scopes: ['openid'],
     httpModule: mismatch.httpModule,
-    fetchImpl: async () => { exchanged = true; throw new Error('must not exchange'); },
-    openExternal: async () => {
-      const res = await mismatch.request(`${CALLBACK_PATH}?code=evil&state=wrong-state`);
-      assert.equal(res.statusCode, 400);
+    fetchImpl: async (_url, init) => {
+      mismatchFetchCodes.push(new URLSearchParams(init.body).get('code'));
+      return {
+        ok: true,
+        status: 200,
+        async json() { return { access_token: 'ok-after-mismatch', expires_in: 3600 }; },
+      };
+    },
+    openExternal: async url => {
+      mismatchRes = await mismatch.request(`${CALLBACK_PATH}?code=evil&state=wrong-state`);
+      const validState = new URL(url).searchParams.get('state');
+      validAfterMismatchRes = await mismatch.request(`${CALLBACK_PATH}?code=good-code&state=${validState}`);
     },
   });
-  assert.equal(mismatchResult.ok, false);
-  assert.equal(mismatchResult.code, 'state-mismatch');
+  assert.equal(mismatchRes.statusCode, 400);
+  assert.equal(validAfterMismatchRes.statusCode, 200);
+  assert.equal(mismatchResult.ok, true);
+  assert.deepEqual(mismatchFetchCodes, ['good-code']);
   assert.equal(mismatch.state.closed, true);
-  assert.equal(exchanged, false);
 
   // Access denial does not reflect untrusted error_description into HTML.
   const denied = createFakeServerHarness();
+  let deniedRes = null;
   const deniedResult = await startGoogleOAuthFlow({
     clientId: 'c1',
     scopes: ['openid'],
     httpModule: denied.httpModule,
     openExternal: async url => {
       const state = new URL(url).searchParams.get('state');
-      const res = await denied.request(`${CALLBACK_PATH}?error=access_denied&error_description=<script>alert(1)</script>&state=${state}`);
-      assert.equal(res.statusCode, 400);
-      assert.equal(res.body.includes('<script>'), false);
+      deniedRes = await denied.request(`${CALLBACK_PATH}?error=access_denied&error_description=<script>alert(1)</script>&state=${state}`);
     },
   });
+  assert.equal(deniedRes.statusCode, 400);
+  assert.equal(deniedRes.body.includes('<script>'), false);
   assert.equal(deniedResult.ok, false);
   assert.equal(deniedResult.code, 'access-denied');
   assert.equal(denied.state.closed, true);
@@ -328,18 +358,25 @@ test('E2-02 exchangeAuthorizationCode handles malformed, null expires_in, networ
 });
 
 test('E2-02 real node:http loopback server binds 127.0.0.1 ephemeral port and closes cleanly', async () => {
+  let observedHostname = null;
+  let observedPort = 0;
+  let callbackStatus = 0;
+  let callbackBody = '';
+  let callbackTask = null;
   const result = await startGoogleOAuthFlow({
     clientId: 'real-loopback-test',
     scopes: ['openid', 'calendar.readonly'],
     httpModule: http,
-    openExternal: async url => {
+    openExternal: url => {
       const parsed = new URL(url);
       const redirect = new URL(parsed.searchParams.get('redirect_uri'));
-      assert.equal(redirect.hostname, '127.0.0.1');
-      assert.ok(Number(redirect.port) > 0);
-      const cb = await fetch(`${redirect.origin}${CALLBACK_PATH}?code=real-code&state=${parsed.searchParams.get('state')}`);
-      assert.equal(cb.status, 200);
-      assert.match(await cb.text(), /Authorization received/);
+      observedHostname = redirect.hostname;
+      observedPort = Number(redirect.port);
+      callbackTask = (async () => {
+        const cb = await fetch(`${redirect.origin}${CALLBACK_PATH}?code=real-code&state=${parsed.searchParams.get('state')}`);
+        callbackStatus = cb.status;
+        callbackBody = await cb.text();
+      })();
     },
     fetchImpl: async () => ({
       ok: false,
@@ -347,6 +384,11 @@ test('E2-02 real node:http loopback server binds 127.0.0.1 ephemeral port and cl
       async json() { return { error: 'invalid_grant', error_description: 'leaked-secret-value' }; },
     }),
   });
+  await callbackTask;
+  assert.equal(observedHostname, '127.0.0.1');
+  assert.ok(observedPort > 0);
+  assert.equal(callbackStatus, 200);
+  assert.match(callbackBody, /Authorization received/);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'token-exchange-failed');
   assert.match(result.error, /invalid_grant/);

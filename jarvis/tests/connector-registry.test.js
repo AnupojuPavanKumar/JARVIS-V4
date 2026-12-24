@@ -148,6 +148,22 @@ test('E2-01 registry injects deps, rejects duplicates, mismatches, unknown and p
   assert.throws(() => registry.register('toString', d => makeFakeProvider(d, 'toString')), /Invalid/i);
   assert.throws(() => registry.register('bad_fn', 'not-a-function'), /factory function/i);
 
+  // Re-entrant factory registering the same ID must fail without overwriting the first entry.
+  assert.throws(
+    () => registry.register('reentrant_same', d => {
+      registry.register('reentrant_same', inner => makeFakeProvider(inner, 'reentrant_same'));
+      return makeFakeProvider(d, 'reentrant_same');
+    }),
+    /Duplicate/i
+  );
+  // Nested registration with a different ID must succeed.
+  registry.register('outer_ok', d => {
+    registry.register('inner_ok', inner => makeFakeProvider(inner, 'inner_ok'));
+    return makeFakeProvider(d, 'outer_ok');
+  });
+  assert.equal(registry.has('outer_ok'), true);
+  assert.equal(registry.has('inner_ok'), true);
+
   assert.equal(registry.has('missing'), false);
   assert.equal(registry.has('toString'), false);
   assert.equal(registry.has('__proto__'), false);

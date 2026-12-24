@@ -255,6 +255,9 @@ async function startGoogleOAuthFlow({
   if (typeof openExternal !== 'function') {
     throw new TypeError('An external browser opener (openExternal) is required');
   }
+  if (typeof fetchImpl !== 'function') {
+    throw new TypeError('A fetch implementation (fetchImpl) is required');
+  }
   if (!Number.isInteger(timeoutMs) || timeoutMs < MIN_TIMEOUT_MS || timeoutMs > MAX_TIMEOUT_MS) {
     throw new RangeError(`timeoutMs must be an integer between ${MIN_TIMEOUT_MS} and ${MAX_TIMEOUT_MS}`);
   }
@@ -303,11 +306,7 @@ async function startGoogleOAuthFlow({
       const returnedState = parsed.searchParams.get('state');
       if (!safeEqual(returnedState, state)) {
         sendResponse(res, 400, 'Sign-in could not be verified. You may close this tab.');
-        finish({
-          ok: false,
-          code: 'state-mismatch',
-          error: 'OAuth state mismatch; sign-in aborted',
-        }, 'CONNECT_ERROR', 'code=state-mismatch', 'DENY');
+        safeAudit(audit, 'CONNECT_ERROR', 'provider=google code=state-mismatch', 'DENY');
         return;
       }
 
@@ -339,21 +338,30 @@ async function startGoogleOAuthFlow({
       clearCleanup();
       sendResponse(res, 200, 'Authorization received. You may close this tab and return to JARVIS.');
       closeServer().then(async () => {
-        const exchange = await exchangeAuthorizationCode({
-          clientId,
-          code,
-          codeVerifier: pkce.verifier,
-          redirectUri,
-          fetchImpl,
-          signal,
-        });
-        if (!exchange.ok) {
-          safeAudit(audit, 'CONNECT_ERROR', `provider=google code=${exchange.code}`, 'ERROR');
-          resolve(exchange);
-          return;
+        try {
+          const exchange = await exchangeAuthorizationCode({
+            clientId,
+            code,
+            codeVerifier: pkce.verifier,
+            redirectUri,
+            fetchImpl,
+            signal,
+          });
+          if (!exchange.ok) {
+            safeAudit(audit, 'CONNECT_ERROR', `provider=google code=${exchange.code}`, 'ERROR');
+            resolve(exchange);
+            return;
+          }
+          safeAudit(audit, 'CONNECT_SUCCESS', `provider=google scopes=${resolvedScopes.length}`, 'ALLOWED');
+          resolve({ ok: true, tokens: exchange.tokens, scopes: resolvedScopes });
+        } catch {
+          safeAudit(audit, 'CONNECT_ERROR', 'provider=google code=token-exchange-error', 'ERROR');
+          resolve({
+            ok: false,
+            code: 'token-exchange-error',
+            error: 'OAuth token exchange failed',
+          });
         }
-        safeAudit(audit, 'CONNECT_SUCCESS', `provider=google scopes=${resolvedScopes.length}`, 'ALLOWED');
-        resolve({ ok: true, tokens: exchange.tokens, scopes: resolvedScopes });
       });
     });
 
