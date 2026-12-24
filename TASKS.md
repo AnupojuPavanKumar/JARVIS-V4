@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09` and `E2-01` are `REVIEW` (`E2-01` uncommitted on top of `f519e66`). Next up: review/commit `E2-01`, then **`E2-02`** (OAuth PKCE loopback flow) and **`E2-04`** (Google HTTP client).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09`, `E2-01` (`a8f4fb5`), and `E2-02` (uncommitted) are `REVIEW`. Next up: review/commit `E2-02`, then **`E2-03`** (Token vault) or **`E2-04`** (Google HTTP client).
 
 ---
 
@@ -932,16 +932,16 @@ Create `core/connectors/connector.js` and `registry.js`. Define `connect`, `disc
 **Security:** no connector imports Electron or reads `process.env` directly.
 
 #### E2-02 — OAuth PKCE loopback flow
-**P1 · TODO · depends: E2-01**
+**P1 · REVIEW · depends: E2-01**
 
 Implement `google-auth.js`: authorization URL, PKCE verifier/challenge, state, loopback server on `127.0.0.1` with an ephemeral port, code exchange, timeout, and cancellation.
 
 **Done when:**
-- [ ] The system browser opens; no embedded consent window.
-- [ ] State mismatch, timeout, denial, and port conflict are handled.
-- [ ] Authorization codes and tokens never appear in logs.
-- [ ] The listener closes on success, failure, and cancel.
-- [ ] The flow works on Windows, macOS, and Linux.
+- [x] The system browser opens; no embedded consent window.
+- [x] State mismatch, timeout, denial, and port conflict are handled.
+- [x] Authorization codes and tokens never appear in logs.
+- [x] The listener closes on success, failure, and cancel.
+- [ ] The flow works on Windows, macOS, and Linux *(Windows tested locally; macOS/Linux await next CI push)*.
 
 **Tests:** fake HTTP server and fake browser; state mismatch; timeout; denial; replay.
 **Security:** bind to loopback only; validate `state`; do not trust the callback origin beyond the bound socket.
@@ -1481,7 +1481,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E1-04 | Cross-platform secret storage | P0 | DONE | E0-01 |
 | E1-05 | Connector threat model | P0 | DONE | none |
 | E2-01 | Connector interfaces and registry | P1 | REVIEW | E1-05 |
-| E2-02 | OAuth PKCE loopback | P1 | TODO | E2-01 |
+| E2-02 | OAuth PKCE loopback | P1 | REVIEW | E2-01 |
 | E2-03 | Token vault and lifecycle | P1 | TODO | E2-02, E1-04 |
 | E2-04 | Google HTTP client | P1 | TODO | E2-01 |
 | E2-05 | Policy, taint, tool registration | P1 | TODO | E2-01 |
@@ -1998,6 +1998,22 @@ Append new entries at the bottom. Never rewrite history.
   - Real OAuth, HTTP client, token vault, and provider operations are intentionally unimplemented until `E2-02`–`E5-04`.
   - Not yet pushed/verified on GitHub Actions CI.
 - **Next:** Review/commit `E2-01`, then start `E2-02` (OAuth PKCE loopback flow) or `E2-04` (Google HTTP client).
+- **Blocked:** None.
+
+### 2026-12-24 — E2-02 OAuth PKCE loopback flow (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `a8f4fb5`)
+- **Did:**
+  - Added `jarvis/core/connectors/google-auth.js` implementing `generatePkce` (`S256` CSPRNG), `generateState`, `safeEqual` (`timingSafeEqual`), `resolveScopes` (strict `TASKS.md` §4.7 allowlist), `buildAuthorizationUrl` (Google auth endpoint, `127.0.0.1` loopback redirect only, `access_type=offline`), `exchangeAuthorizationCode` (bounded timeout, `AbortSignal`, sanitized OAuth error codes), and `startGoogleOAuthFlow` (binds strictly to `127.0.0.1`, ephemeral port default, `openExternal` system browser only, `Cache-Control: no-store` + `Referrer-Policy: no-referrer` + `X-Content-Type-Options: nosniff`, handles state mismatch, denial, missing/oversized code, replay `410`, `EADDRINUSE` port conflict, timeout, cancellation, browser failure, and redacted audit events with zero codes/state/verifier/tokens/URLs).
+  - Added `jarvis/tests/google-auth.test.js` covering fake loopback server & browser, real `node:http` `127.0.0.1` ephemeral port bind & teardown, state mismatch, denial XSS safety, port conflict, timeout, cancel, browser error, replay block, PKCE S256 match, and audit/error redaction.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows (`node v24.21.0`): `628` tests, `627` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in). Includes `connector-registry.test.js` verifying zero `electron`/`process.env`/`process.platform` references in `google-auth.js`.
+  - `/ponytail-review` fixes applied and verified: `closeIdleConnections()` + `server.close()` with 100ms `.unref()` force fallback (lets callback HTML flush), `redirect: 'error'` on token exchange POST, strict positive finite number parsing for `expires_in`, built-in `.toString('base64url')`, and tests for malformed/null `expires_in`, network error, abort, missing `access_token`, and callback body delivery.
+- **Not verified:**
+  - macOS and Linux CI runs (checkbox 5 left unchecked until pushed to GitHub Actions).
+  - Live Google OAuth consent screen & real token exchange (no client ID / offline tests only).
+- **Next:** Review/commit `E2-02`, then start `E2-03` (Token vault, refresh, revoke, delete) or `E2-04` (Google HTTP client).
 - **Blocked:** None.
 
 ### Session entry template
