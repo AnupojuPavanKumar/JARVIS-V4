@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09`, `E2-01` (`a8f4fb5`), and `E2-02` (uncommitted) are `REVIEW`. Next up: review/commit `E2-02`, then **`E2-03`** (Token vault) or **`E2-04`** (Google HTTP client).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09`, `E2-01` (`a8f4fb5`), `E2-02` (`bf9a606`), and `E2-03` (uncommitted) are `REVIEW`. Next up: review/commit `E2-03`, then **`E2-04`** (Google HTTP client).
 
 ---
 
@@ -947,16 +947,16 @@ Implement `google-auth.js`: authorization URL, PKCE verifier/challenge, state, l
 **Security:** bind to loopback only; validate `state`; do not trust the callback origin beyond the bound socket.
 
 #### E2-03 — Token vault, refresh, revoke, and delete
-**P1 · TODO · depends: E2-02, E1-04**
+**P1 · REVIEW · depends: E2-02, E1-04**
 
 Store per-account refresh tokens encrypted with `safeStorage`. Keep access tokens in memory. Implement single-flight refresh, revoke on disconnect, and delete all local data for an account.
 
 **Done when:**
-- [ ] Tokens are encrypted at rest with restrictive permissions.
-- [ ] Refresh is single-flight per account.
-- [ ] Revoke calls Google's revoke endpoint and clears local state.
-- [ ] Delete removes tokens, summaries, and cache entries.
-- [ ] No token is ever sent to the renderer.
+- [x] Tokens are encrypted at rest with restrictive permissions.
+- [x] Refresh is single-flight per account.
+- [x] Revoke calls Google's revoke endpoint and clears local state.
+- [x] Delete removes tokens, summaries, and cache entries.
+- [x] No token is ever sent to the renderer *(status API `getRedactedStatus()` returns metadata only; IPC wiring arrives in `E2-06`)*.
 
 **Tests:** fake vault; concurrent refresh; revoke failure; delete verification; `basic_text` rejection.
 **Security:** treat refresh tokens as the highest-value secret in the app.
@@ -1482,7 +1482,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E1-05 | Connector threat model | P0 | DONE | none |
 | E2-01 | Connector interfaces and registry | P1 | REVIEW | E1-05 |
 | E2-02 | OAuth PKCE loopback | P1 | REVIEW | E2-01 |
-| E2-03 | Token vault and lifecycle | P1 | TODO | E2-02, E1-04 |
+| E2-03 | Token vault and lifecycle | P1 | REVIEW | E2-02, E1-04 |
 | E2-04 | Google HTTP client | P1 | TODO | E2-01 |
 | E2-05 | Policy, taint, tool registration | P1 | TODO | E2-01 |
 | E2-06 | Connector IPC and UI state | P1 | TODO | E2-05 |
@@ -2014,6 +2014,24 @@ Append new entries at the bottom. Never rewrite history.
   - macOS and Linux CI runs (checkbox 5 left unchecked until pushed to GitHub Actions).
   - Live Google OAuth consent screen & real token exchange (no client ID / offline tests only).
 - **Next:** Review/commit `E2-02`, then start `E2-03` (Token vault, refresh, revoke, delete) or `E2-04` (Google HTTP client).
+- **Blocked:** None.
+
+### 2026-12-24 — E2-03 Token vault, refresh, revoke, and delete (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `bf9a606`)
+- **Did:**
+  - Added `jarvis/core/connectors/token-vault.js` (`TokenVault`, `vaultKeyFor`, `GOOGLE_REVOKE_ENDPOINT`, `ACCOUNT_ID_RE`) reusing the injected encrypted `SecretVault` (`createSafeStorageVault` in production: `mode: 0o600` on POSIX / user ACLs on Windows, `basic_text` rejected, runtime re-check on every encrypt/decrypt).
+  - Persists only refresh token + `clientId` + `scopes` under `acct_${accountId}` (bounded to fit `SecretVault`'s 41-char key rule); keeps access tokens strictly in memory.
+  - Implemented single-flight per-account refresh (`_inFlightRefresh`), `redirect: 'error'` + timeout on token/revoke POSTs, refresh-token rotation persistence, generation counter discarding stale in-flight refreshes if revoke/delete runs concurrently, remote revoke with unconditional local clear even on remote failure, account deletion calling injected `deleteLocalData(accountId)` for summaries/cache, and redacted `getRedactedStatus()` + audit events.
+  - Added `jarvis/tests/token-vault.test.js` covering encrypted-at-rest + memory-only access tokens, redacted status/audit, concurrent single-flight refresh + rotation, revoke failure still clearing local state, full delete (tokens + summaries + cache), mid-flight revoke race protection, and `basic_text` rejection.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows (`node v24.21.0`): `633` tests, `632` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in). Includes `connector-registry.test.js` verifying zero `electron`/`process.env`/`process.platform` references in `token-vault.js`.
+  - `/ponytail-review` fixes applied and verified: `revoke()` drops in-memory access token before awaiting remote HTTP revoke, `saveTokens()` bumps generation counter + guards cache write, `_clearedGen` re-check after rotated refresh `vault.set()` ensures stale refreshes never delete fresh `saveTokens()` records or resurrect revoked tokens, removed unused `tokenType`, and added tests for `400 invalid_grant`, pending-revoke lockout, and `saveTokens()` beating stale refresh.
+- **Not verified:**
+  - Live Google OAuth token refresh/revoke endpoints (offline tests only).
+  - IPC/UI exposure (`E2-06`) and real summary/cache stores (`E6-01`/`E6-03`) are not wired yet.
+- **Next:** Review/commit `E2-03`, then start `E2-04` (Google HTTP client).
 - **Blocked:** None.
 
 ### Session entry template
