@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09`, `E2-01` (`a8f4fb5`), `E2-02` (`bf9a606`), and `E2-03` (uncommitted) are `REVIEW`. Next up: review/commit `E2-03`, then **`E2-04`** (Google HTTP client).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09`, `E2-01` (`a8f4fb5`), `E2-02` (`bf9a606`), `E2-03` (`e46f4d1`), and `E2-04` (uncommitted) are `REVIEW`. Next up: review/commit `E2-04`, then **`E2-05`** (Policy, taint, and tool registration).
 
 ---
 
@@ -962,16 +962,16 @@ Store per-account refresh tokens encrypted with `safeStorage`. Keep access token
 **Security:** treat refresh tokens as the highest-value secret in the app.
 
 #### E2-04 — Google HTTP client
-**P1 · TODO · depends: E2-01**
+**P1 · REVIEW · depends: E2-01**
 
 Implement `google-http.js` around global `fetch`: timeouts, retry with exponential backoff and jitter, `Retry-After`, 401 refresh-once, 403 quota classification, 429 handling, pagination, and redacted logging.
 
 **Done when:**
-- [ ] All requests have a timeout and an abort path.
-- [ ] Retries are bounded and do not retry non-idempotent writes blindly.
-- [ ] 401 triggers one refresh, then fails.
-- [ ] 429/403 quota errors surface a clear message.
-- [ ] Logs contain method, path, status, and latency, but no tokens or bodies.
+- [x] All requests have a timeout and an abort path.
+- [x] Retries are bounded and do not retry non-idempotent writes blindly.
+- [x] 401 triggers one refresh, then fails.
+- [x] 429/403 quota errors surface a clear message.
+- [x] Logs contain method, path, status, and latency, but no tokens or bodies.
 
 **Tests:** fake fetch for each status; retry counts; backoff bounds; redaction.
 **Security:** no request to a non-Google host; validate URLs against an allowlist.
@@ -1483,7 +1483,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E2-01 | Connector interfaces and registry | P1 | REVIEW | E1-05 |
 | E2-02 | OAuth PKCE loopback | P1 | REVIEW | E2-01 |
 | E2-03 | Token vault and lifecycle | P1 | REVIEW | E2-02, E1-04 |
-| E2-04 | Google HTTP client | P1 | TODO | E2-01 |
+| E2-04 | Google HTTP client | P1 | REVIEW | E2-01 |
 | E2-05 | Policy, taint, tool registration | P1 | TODO | E2-01 |
 | E2-06 | Connector IPC and UI state | P1 | TODO | E2-05 |
 | E2-07 | Connector audit events | P1 | TODO | E2-05 |
@@ -2032,6 +2032,23 @@ Append new entries at the bottom. Never rewrite history.
   - Live Google OAuth token refresh/revoke endpoints (offline tests only).
   - IPC/UI exposure (`E2-06`) and real summary/cache stores (`E6-01`/`E6-03`) are not wired yet.
 - **Next:** Review/commit `E2-03`, then start `E2-04` (Google HTTP client).
+- **Blocked:** None.
+
+### 2026-12-24 — E2-04 Google HTTP client (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `e46f4d1`)
+- **Did:**
+  - Added `jarvis/core/connectors/google-http.js` (`ALLOWED_GOOGLE_HOSTS`, `GoogleHttpError`, `validateGoogleUrl`, `parseRetryAfter`, `computeBackoffMs`, `createGoogleHttpClient` with `request` and `paginate`): HTTPS-only strict allowlist (`gmail.googleapis.com`, `www.googleapis.com`, `oauth2.googleapis.com`, no embedded creds, port 443 only), `redirect: 'error'`, per-attempt timeout + caller `AbortSignal`, bounded exponential backoff + jitter + clamped `Retry-After`, retries skipped for non-idempotent writes unless `idempotent: true`, HTTP `401` single refresh-then-fail, HTTP `429` & `403` quota classification vs `forbidden`, bounded JSON response parsing (2MB default), pagination bounded by `maxPages`/`maxItems` with repeated-token loop detection, and redacted logs (`method`, `path` without query string, `status`, `latencyMs`, `attempt`, `outcome`).
+  - Added `jarvis/tests/google-http.test.js` covering host/protocol/credential/port allowlist, backoff/jitter/`Retry-After` clamping, `429`/`503` retries + non-retry on `POST`, log redaction, `401` refresh-once, `403` daily quota vs `forbidden`, timeout/abort (including stalled response body and backoff sleep abort), chunked stream size cap/cancel, case-insensitive `authorization` stripping, `429`/`403` status preservation over oversized bodies, multi-entry `err.errors` quota detection, network-error retry exhaustion, option bound validation, pagination bounds, and loop detection.
+- **Verified:**
+  - `cd jarvis && npm test` on Windows: `643` tests, `642` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in). Includes `connector-registry.test.js` verifying zero `electron`/`process.env`/`process.platform` references in `google-http.js`.
+  - CodeRabbit follow-up fixes applied across `E2-01`–`E2-03` (`google-auth.js`, `registry.js`, `token-vault.js`, and their tests — all 11 verified and covered by targeted regression tests).
+  - `/ponytail-review` fixes applied to `google-http.js`: kept timeout/abort active through `readJsonBounded()` via `raceAbort()`, added streaming byte cap with reader cancellation, stripped case-insensitive `authorization` from caller headers (supporting `Headers` instances), skipped body reads and canceled unread bodies on non-`403` error responses, swallowed non-abort read errors on `403`, scanned all `err.errors` entries for `QUOTA_REASONS`, ran `401` refresh and backoff sleep outside the attempt timer, checked `signal.aborted` at loop entry and before `0ms` sleep, merged `cancelQuietly()`, noted the `json()`-only byte-cap shortcut, deduplicated failure/retry classification, and validated `baseDelayMs`/`maxBackoffMs`/`maxResponseBytes`.
+- **Not verified:**
+  - Live Google API requests (offline fake-fetch tests only).
+  - macOS/Linux CI runs (`a8f4fb5`, `bf9a606`, `e46f4d1`, and `E2-04` not pushed yet).
+- **Next:** Review/commit `E2-04`, then start `E2-05` (Policy, taint, and tool registration).
 - **Blocked:** None.
 
 ### Session entry template
