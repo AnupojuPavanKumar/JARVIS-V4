@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on run `51287105282`; `E1` passed 6/6 on CI run `51612150653` at `56a5afe`). `S1-01`–`S1-09`, `E2-01` (`a8f4fb5`), `E2-02` (`bf9a606`), `E2-03` (`e46f4d1`), and `E2-04` (uncommitted) are `REVIEW`. Next up: review/commit `E2-04`, then **`E2-05`** (Policy, taint, and tool registration).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09` and `E2-05` (uncommitted) are `REVIEW`. Next up: review/commit `E2-05`, then **`E2-06`** (Connector IPC and UI state).
 
 ---
 
@@ -918,7 +918,7 @@ Write `docs/security/connectors-threat-model.md` covering assets, adversaries, t
 ### Epic E2 — Connector platform (P0/P1)
 
 #### E2-01 — Connector interfaces and registry
-**P1 · REVIEW · depends: E1-05**
+**P1 · DONE · depends: E1-05**
 
 Create `core/connectors/connector.js` and `registry.js`. Define `connect`, `disconnect`, `status`, `scopes`, `read`, and `write` contracts. Register Gmail and Calendar as providers.
 
@@ -932,7 +932,7 @@ Create `core/connectors/connector.js` and `registry.js`. Define `connect`, `disc
 **Security:** no connector imports Electron or reads `process.env` directly.
 
 #### E2-02 — OAuth PKCE loopback flow
-**P1 · REVIEW · depends: E2-01**
+**P1 · DONE · depends: E2-01**
 
 Implement `google-auth.js`: authorization URL, PKCE verifier/challenge, state, loopback server on `127.0.0.1` with an ephemeral port, code exchange, timeout, and cancellation.
 
@@ -941,13 +941,13 @@ Implement `google-auth.js`: authorization URL, PKCE verifier/challenge, state, l
 - [x] State mismatch, timeout, denial, and port conflict are handled.
 - [x] Authorization codes and tokens never appear in logs.
 - [x] The listener closes on success, failure, and cancel.
-- [ ] The flow works on Windows, macOS, and Linux *(Windows tested locally; macOS/Linux await next CI push)*.
+- [x] The flow works on Windows, macOS, and Linux *(verified in CI run `51624709171`, 6/6 green)*.
 
 **Tests:** fake HTTP server and fake browser; state mismatch; timeout; denial; replay.
 **Security:** bind to loopback only; validate `state`; do not trust the callback origin beyond the bound socket.
 
 #### E2-03 — Token vault, refresh, revoke, and delete
-**P1 · REVIEW · depends: E2-02, E1-04**
+**P1 · DONE · depends: E2-02, E1-04**
 
 Store per-account refresh tokens encrypted with `safeStorage`. Keep access tokens in memory. Implement single-flight refresh, revoke on disconnect, and delete all local data for an account.
 
@@ -962,7 +962,7 @@ Store per-account refresh tokens encrypted with `safeStorage`. Keep access token
 **Security:** treat refresh tokens as the highest-value secret in the app.
 
 #### E2-04 — Google HTTP client
-**P1 · REVIEW · depends: E2-01**
+**P1 · DONE · depends: E2-01**
 
 Implement `google-http.js` around global `fetch`: timeouts, retry with exponential backoff and jitter, `Retry-After`, 401 refresh-once, 403 quota classification, 429 handling, pagination, and redacted logging.
 
@@ -977,16 +977,16 @@ Implement `google-http.js` around global `fetch`: timeouts, retry with exponenti
 **Security:** no request to a non-Google host; validate URLs against an allowlist.
 
 #### E2-05 — Policy, taint, and tool registration
-**P1 · TODO · depends: E2-01**
+**P1 · REVIEW · depends: E2-01**
 
 Register connector tools with the existing tool registry: `read` risk for list/get, `write` for modify/send/create, `untrusted: true` for all connector results. Integrate with the policy engine and taint tracking.
 
 **Done when:**
-- [ ] Read tools require the read scope and are allowed only when connected.
-- [ ] Write tools require the write scope and approval.
-- [ ] Connector output is tainted `external`.
-- [ ] A write proposed from tainted content requires approval.
-- [ ] Missing scope produces a clear, non-crashing error.
+- [x] Read tools require the read scope and are allowed only when connected.
+- [x] Write tools require the write scope and approval.
+- [x] Connector output is tainted `external`.
+- [x] A write proposed from tainted content requires approval.
+- [x] Missing scope produces a clear, non-crashing error.
 
 **Tests:** policy matrix; taint propagation; scope-missing; approval-required.
 **Security:** no tool can bypass the registry or call Google directly from the renderer.
@@ -1480,11 +1480,11 @@ Update this table whenever a card changes status. The card body is authoritative
 | E1-03 | Dependency and runtime hygiene | P0 | DONE | none |
 | E1-04 | Cross-platform secret storage | P0 | DONE | E0-01 |
 | E1-05 | Connector threat model | P0 | DONE | none |
-| E2-01 | Connector interfaces and registry | P1 | REVIEW | E1-05 |
-| E2-02 | OAuth PKCE loopback | P1 | REVIEW | E2-01 |
-| E2-03 | Token vault and lifecycle | P1 | REVIEW | E2-02, E1-04 |
-| E2-04 | Google HTTP client | P1 | REVIEW | E2-01 |
-| E2-05 | Policy, taint, tool registration | P1 | TODO | E2-01 |
+| E2-01 | Connector interfaces and registry | P1 | DONE | E1-05 |
+| E2-02 | OAuth PKCE loopback | P1 | DONE | E2-01 |
+| E2-03 | Token vault and lifecycle | P1 | DONE | E2-02, E1-04 |
+| E2-04 | Google HTTP client | P1 | DONE | E2-01 |
+| E2-05 | Policy, taint, tool registration | P1 | REVIEW | E2-01 |
 | E2-06 | Connector IPC and UI state | P1 | TODO | E2-05 |
 | E2-07 | Connector audit events | P1 | TODO | E2-05 |
 | E3-01 | Gmail list and search | P1 | TODO | E2-05 |
@@ -2049,6 +2049,39 @@ Append new entries at the bottom. Never rewrite history.
   - Live Google API requests (offline fake-fetch tests only).
   - macOS/Linux CI runs (`a8f4fb5`, `bf9a606`, `e46f4d1`, and `E2-04` not pushed yet).
 - **Next:** Review/commit `E2-04`, then start `E2-05` (Policy, taint, and tool registration).
+- **Blocked:** None.
+
+### 2026-12-25 — Close E2-01 through E2-04 (DONE)
+
+- **Agent:** Antigravity
+- **Commit:** `a8f4fb5` (`E2-01`), `bf9a606` (`E2-02`), `e46f4d1` (`E2-03`), `3ba1d43` (CodeRabbit fixes), `ab4f3f2` (`E2-04`), `7810220` (`memory-store.js` same-ms ID collision fix)
+- **Did:**
+  - Marked `E2-01`–`E2-04` `DONE` after user sign-off and green 3-OS CI, and ticked the `E2-02` 3-OS checkbox.
+  - Fixed `MemoryStore.add()` in `jarvis/core/memory/memory-store.js` (commit `7810220`) to fall back to `this.idFactory()` when no explicit `id` is supplied, resolving the Ubuntu CI failure from run `51622343033`.
+- **Verified:**
+  - GitHub Actions CI run `51624709171` at `7810220`: **6/6 passed** (`Test` and `Package` on `ubuntu-latest`, `macos-latest`, `windows-latest`).
+  - `cd jarvis && npm test` on Windows: `643` tests, `642` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in).
+- **Not verified:**
+  - Live Google OAuth / API calls (offline fake-server/fake-fetch tests only).
+- **Next:** Wait for user go-ahead to start `E2-05` (Policy, taint, and tool registration).
+- **Blocked:** None.
+
+### 2026-12-25 — E2-05 Policy, taint, and tool registration (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `7810220`)
+- **Did:**
+  - Added `jarvis/core/connectors/connector-tools.js` (`readConnectorState`, `createConnectorStateReader`, `createConnectorTools`) adapting `ConnectorRegistry` operations into `ToolRegistry` native tools with `untrusted: true`, `alwaysAllow: false`, frozen `connector` metadata, defense-in-depth connection/scope checks in `execute()`, and forced `taint: 'external'` on connector call outputs.
+  - Updated `jarvis/core/tools/tool-registry.js` (`normalizeNativeTool`) to preserve frozen `connector` metadata instead of stripping it.
+  - Updated `jarvis/core/policy/policy-engine.js` with optional `getConnectorState` and `_checkConnector()` enforcing connected state and required scope (including untracked reads), failing closed when `getConnectorState` is absent or throws, ignoring `alwaysAllow` and forcing `untrusted: true` on connector tools, preventing `kind: 'write'` from downgrading to `risk: 'read'`, and returning `taintLabel: 'external'`.
+  - Added `jarvis/tests/connector-policy.test.js` covering `ToolRegistry` registration/metadata preservation, full policy matrix, direct `execute()` missing-scope and taint stamping, and `AgentRuntime` taint propagation to `WAITING_APPROVAL`.
+- **Verified:**
+  - `Set-Location jarvis; npm test` on Windows: `647` tests, `646` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in), including `hygiene-guards.test.js` and `connector-registry.test.js` static checks.
+  - `/ponytail-review` fixes applied: ignored array `skill.connector`, escalated unknown/missing `connector.kind` to `write` and rejected non-`read`/`write` `kind` in `_checkConnector()`, collapsed 5 duplicate denial objects with a local `deny()` helper (-22 lines in `policy-engine.js`), removed unused `getOperation` check from `assertRegistry()`, and added regression assertions for tainted read + tampered `alwaysAllow`, invalid `getConnectorState`/malformed `skill.connector`, background-restricted connector write denial, and `{ ok: false }` / string connector return shapes.
+- **Not verified:**
+  - Wiring `gmail`/`calendar` tools into `AgentController.js` (deferred until `E3`–`E5` replace stubs; avoids colliding with fixture `calendar_create_event` in `integration-tools.js`).
+  - macOS/Linux CI runs for `E2-05` (not committed/pushed yet).
+- **Next:** Review/commit `E2-05`, then start `E2-06` (Connector IPC and UI state).
 - **Blocked:** None.
 
 ### Session entry template

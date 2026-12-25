@@ -15,6 +15,7 @@ class PolicyEngine {
     untrackedWindowMs = DEFAULT_UNTRACKED_WINDOW_MS,
     now = Date.now,
     backgroundApprovalAvailable = true,
+    getConnectorState = null,
   } = {}) {
     if (!taskStore || typeof taskStore.getTask !== 'function') {
       throw new Error('PolicyEngine requires a TaskStore');
@@ -25,13 +26,55 @@ class PolicyEngine {
     if (!Number.isInteger(untrackedWindowMs) || untrackedWindowMs < 1) {
       throw new Error('untrackedWindowMs must be a positive integer');
     }
+    if (getConnectorState !== null && typeof getConnectorState !== 'function') {
+      throw new Error('getConnectorState must be a function');
+    }
 
     this.taskStore = taskStore;
     this.untrackedReadLimit = untrackedReadLimit;
     this.untrackedWindowMs = untrackedWindowMs;
     this.now = now;
     this.backgroundApprovalAvailable = backgroundApprovalAvailable !== false;
+    this.getConnectorState = getConnectorState;
     this._untrackedCalls = [];
+  }
+
+  async _checkConnector(skill) {
+    const deny = (reason, error, extra = {}) => ({
+      decision: 'deny',
+      reason,
+      error,
+      ...extra,
+      taint: true,
+      taintLabel: 'external',
+    });
+    const meta = skill.connector;
+    const provider = meta && typeof meta.provider === 'string' ? meta.provider.trim() : '';
+    const scope = meta && typeof meta.scope === 'string' ? meta.scope.trim() : '';
+    const kind = meta && typeof meta.kind === 'string' ? meta.kind.trim() : '';
+    if (!provider || !scope || (kind !== 'read' && kind !== 'write')) {
+      return deny('invalid-connector-metadata', 'Connector tool has invalid provider, scope, or kind metadata');
+    }
+    if (typeof this.getConnectorState !== 'function') {
+      return deny('connector-not-connected', `Connector "${provider}" is not connected`, { provider });
+    }
+    let state;
+    try {
+      state = await this.getConnectorState(provider);
+    } catch {
+      return deny('connector-state-unavailable', `Connector "${provider}" status could not be checked`, { provider });
+    }
+    if (!state || state.connected !== true) {
+      return deny('connector-not-connected', `Connector "${provider}" is not connected`, { provider });
+    }
+    if (!Array.isArray(state.scopes) || !state.scopes.includes(scope)) {
+      return deny(
+        'missing-scope',
+        `Connector "${provider}" is missing required scope "${scope}"`,
+        { provider, missingScope: scope }
+      );
+    }
+    return null;
   }
 
   _allowUntrackedRead() {
@@ -50,18 +93,27 @@ class PolicyEngine {
       return { decision: 'deny', reason: 'unknown-tool' };
     }
 
-    const risk = typeof skill.risk === 'string' ? skill.risk : 'read';
-    const untrusted = Boolean(skill.untrusted);
-    const alwaysAllow = Boolean(skill.alwaysAllow);
+    const isConnector = Boolean(skill.connector && typeof skill.connector === 'object' && !Array.isArray(skill.connector));
+    let risk = typeof skill.risk === 'string' ? skill.risk : 'read';
+    if (isConnector && skill.connector.kind !== 'read' && risk === 'read') {
+      risk = 'write';
+    }
+    const untrusted = isConnector ? true : Boolean(skill.untrusted);
+    const alwaysAllow = isConnector ? false : Boolean(skill.alwaysAllow);
+    const taintMeta = isConnector ? { taintLabel: 'external' } : {};
 
     if (!taskId) {
       if (risk !== 'read') {
         return { decision: 'deny', reason: 'unknown-task' };
       }
+      if (isConnector) {
+        const connectorDenial = await this._checkConnector(skill);
+        if (connectorDenial) return connectorDenial;
+      }
       if (!this._allowUntrackedRead()) {
         return { decision: 'deny', reason: 'untracked-rate-limit' };
       }
-      return { decision: 'allow', taint: untrusted, throwaway: true };
+      return { decision: 'allow', taint: untrusted, ...taintMeta, throwaway: true };
     }
 
     const task = await this.taskStore.getTask(taskId);
@@ -82,6 +134,11 @@ class PolicyEngine {
       return { decision: 'deny', reason: 'tool-cap' };
     }
 
+    if (isConnector) {
+      const connectorDenial = await this._checkConnector(skill);
+      if (connectorDenial) return connectorDenial;
+    }
+
     // Scheduled tasks run without a foreground user. If the host has no
     // approval channel at all, writes must fail closed instead of leaving an
     // invisible task parked forever. With a channel (the normal tray app), the
@@ -93,6 +150,7 @@ class PolicyEngine {
         decision: 'deny',
         reason: 'background-write-without-approval-channel',
         taint: untrusted,
+        ...taintMeta,
       };
     }
 
@@ -101,6 +159,7 @@ class PolicyEngine {
         decision: 'require_approval',
         reason: `risk=${risk}`,
         taint: untrusted,
+        ...taintMeta,
       };
     }
 
@@ -109,6 +168,7 @@ class PolicyEngine {
         decision: 'require_approval',
         reason: `risk=${risk}`,
         taint: untrusted,
+        ...taintMeta,
       };
     }
 
@@ -117,10 +177,11 @@ class PolicyEngine {
         decision: 'require_approval',
         reason: 'tainted-task',
         taint: untrusted,
+        ...taintMeta,
       };
     }
 
-    return { decision: 'allow', taint: untrusted };
+    return { decision: 'allow', taint: untrusted, ...taintMeta };
   }
 }
 

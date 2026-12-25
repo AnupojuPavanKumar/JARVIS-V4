@@ -114,6 +114,6 @@ Blocked:
 
 ## Current focus
 
-**Epic `E0` (`E0-01`–`E0-09`) and Epic `E1` (`E1-01`–`E1-05`) are `DONE` (Gate 1 passed on CI run `51287105282`; `E1` passed 6/6 on CI run `51612150653`). `S1-01`–`S1-09` and `E2-01`–`E2-04` are `REVIEW`.** Next up: review/commit `E2-04`, then start `E2-05`.
+**Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09` and `E2-05` (uncommitted) are `REVIEW`.** Next up: review/commit `E2-05`, then `E2-06`.
 
 If `TASKS.md` and this file disagree, `TASKS.md` wins. Fix this file in the same change.

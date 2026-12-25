@@ -27,6 +27,9 @@ function normalizeNativeTool(tool, index) {
     params: tool.params && typeof tool.params === 'object' && !Array.isArray(tool.params)
       ? tool.params
       : {},
+    ...(tool.connector && typeof tool.connector === 'object' && !Array.isArray(tool.connector)
+      ? { connector: Object.freeze({ ...tool.connector }) }
+      : {}),
     source: 'native',
     execute: tool.execute,
   };
