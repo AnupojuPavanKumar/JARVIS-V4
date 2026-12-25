@@ -116,27 +116,31 @@ class PolicyEngine {
       return { decision: 'allow', taint: untrusted, ...taintMeta, throwaway: true };
     }
 
-    const task = await this.taskStore.getTask(taskId);
-    if (!task) {
-      return { decision: 'deny', reason: 'task-not-found' };
-    }
-    if (task.id !== taskId) {
-      return { decision: 'deny', reason: 'task-mismatch' };
-    }
-    if (task.status !== TASK_STATUS.RUNNING) {
-      return { decision: 'deny', reason: `task-not-running(${task.status})` };
-    }
+    const loadValidTask = async () => {
+      const current = await this.taskStore.getTask(taskId);
+      if (!current) return { denial: { decision: 'deny', reason: 'task-not-found' } };
+      if (current.id !== taskId) return { denial: { decision: 'deny', reason: 'task-mismatch' } };
+      if (current.status !== TASK_STATUS.RUNNING) {
+        return { denial: { decision: 'deny', reason: `task-not-running(${current.status})` } };
+      }
+      const toolCalls = current.steps.filter(step => (
+        step && step.kind === 'tool' && step.status !== 'denied'
+      )).length;
+      if (toolCalls >= current.maxSteps) return { denial: { decision: 'deny', reason: 'tool-cap' } };
+      return { task: current };
+    };
 
-    const toolCalls = task.steps.filter(step => (
-      step && step.kind === 'tool' && step.status !== 'denied'
-    )).length;
-    if (toolCalls >= task.maxSteps) {
-      return { decision: 'deny', reason: 'tool-cap' };
-    }
+    let loaded = await loadValidTask();
+    if (loaded.denial) return loaded.denial;
+    let task = loaded.task;
 
     if (isConnector) {
       const connectorDenial = await this._checkConnector(skill);
       if (connectorDenial) return connectorDenial;
+      // Re-read task after awaiting connector state so taint/status/cap changes apply.
+      loaded = await loadValidTask();
+      if (loaded.denial) return loaded.denial;
+      task = loaded.task;
     }
 
     // Scheduled tasks run without a foreground user. If the host has no

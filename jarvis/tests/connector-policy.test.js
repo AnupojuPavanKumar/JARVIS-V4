@@ -232,6 +232,24 @@ test('E2-05 policy matrix covers disconnected, missing-scope, read, write, taint
     const bgWrite = await bgPolicy.authorize({ taskId: bgTask.id, toolCall: { tool: 'fake_send' }, skill: writeTool });
     assert.equal(bgWrite.decision, 'deny');
     assert.equal(bgWrite.reason, 'background-write-without-approval-channel');
+
+    // Task tainted while getConnectorState is pending must still require approval.
+    const raceTask = await store.createTask({ goal: 'taint race', maxSteps: 5 });
+    await store.transition(raceTask.id, TASK_STATUS.RUNNING);
+    const racePolicy = new PolicyEngine({
+      taskStore: store,
+      getConnectorState: async () => {
+        await store.updateTask(raceTask.id, draft => { draft.tainted = true; });
+        return { connected: true, scopes: ['gmail.readonly'] };
+      },
+    });
+    const raceRes = await racePolicy.authorize({
+      taskId: raceTask.id,
+      toolCall: { tool: 'fake_list' },
+      skill: readTool,
+    });
+    assert.equal(raceRes.decision, 'require_approval');
+    assert.equal(raceRes.reason, 'tainted-task');
   } finally {
     fs.rmSync(baseDir, { recursive: true, force: true });
   }

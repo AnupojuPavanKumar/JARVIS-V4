@@ -35,6 +35,7 @@ function createHarness(connectorRegistry) {
   registerConnectorController({
     ipcMain,
     connectorRegistry,
+    sessionState,
     secAudit: (action, detail, verdict) => audit.push({ action, detail, verdict }),
   });
 
@@ -57,6 +58,8 @@ function makeRegistry(overrides = {}) {
     withUpgradeScopes: false,
     connectCalls: 0,
     upgradeCalls: 0,
+    lastConnectArgs: null,
+    onScopes: null,
     ...overrides,
   };
   const registry = new ConnectorRegistry({
@@ -71,8 +74,10 @@ function makeRegistry(overrides = {}) {
       { name: 'gmail_list_unread', kind: 'read', scope: 'gmail.readonly', risk: 'read' },
       { name: 'gmail_send', kind: 'write', scope: 'gmail.send', risk: 'write' },
     ],
-    async connect({ scopes = [] } = {}) {
+    async connect(opts = {}) {
       state.connectCalls += 1;
+      state.lastConnectArgs = opts;
+      const scopes = Array.isArray(opts.scopes) ? opts.scopes : [];
       if (state.throwConnect) throw new Error('secret-stack-token-abc123 C:\\Users\\alice');
       if (state.failConnect) return { ok: false, error: 'raw-oauth-secret-xyz' };
       state.connected = true;
@@ -109,6 +114,7 @@ function makeRegistry(overrides = {}) {
       };
     },
     async scopes() {
+      if (state.onScopes) await state.onScopes();
       if (state.throwScopes) throw new Error('scopes-unavailable');
       return { identity: ['openid'], read: ['gmail.readonly'], write: ['gmail.send'] };
     },
@@ -282,4 +288,33 @@ test('E2-06 validates payloads, rejects unsupported args/scopes, handles disable
   const offConnect = await disabled.handles.get('connectors-connect')(disabled.validEvent, { provider: 'gmail' });
   assert.equal(offConnect.ok, false);
   assert.equal(offConnect.errorCode, 'connectors-disabled');
+
+  // Omitted scopes pass {} so providers apply defaults instead of receiving scopes: [].
+  const def = makeRegistry();
+  const defHarness = createHarness(def.registry);
+  defHarness.sessionState.unlock('test-unlock');
+  const defConnect = await defHarness.handles.get('connectors-connect')(defHarness.validEvent, { provider: 'gmail' });
+  assert.equal(defConnect.ok, true);
+  assert.deepEqual(def.state.lastConnectArgs, {});
+
+  // Fallback upgradeScopes merges currently granted scopes with newly requested scopes.
+  const mergedUpg = await defHarness.handles.get('connectors-upgrade-scopes')(defHarness.validEvent, {
+    provider: 'gmail',
+    scopes: ['gmail.send'],
+  });
+  assert.equal(mergedUpg.ok, true);
+  assert.deepEqual(def.state.lastConnectArgs, { scopes: ['gmail.readonly', 'gmail.send'] });
+
+  // Locking session while connector.scopes() is pending aborts before connect() runs.
+  const lockRace = makeRegistry();
+  const lockHarness = createHarness(lockRace.registry);
+  lockHarness.sessionState.unlock('test-unlock');
+  lockRace.state.onScopes = async () => { lockHarness.sessionState.lock('idle-timeout'); };
+  const raceRes = await lockHarness.handles.get('connectors-connect')(lockHarness.validEvent, {
+    provider: 'gmail',
+    scopes: ['gmail.readonly'],
+  });
+  assert.equal(raceRes.ok, false);
+  assert.equal(raceRes.code, 'SESSION_LOCKED');
+  assert.equal(lockRace.state.connectCalls, 0);
 });

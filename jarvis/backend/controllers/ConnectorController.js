@@ -12,6 +12,7 @@
  */
 
 const { PROVIDER_ID_RE } = require('../../core/connectors/connector');
+const { isChannelAllowed } = require('../security/ipc-session-policy');
 
 const MAX_SCOPES = 16;
 const MAX_ACCOUNT_ID_LEN = 128;
@@ -131,6 +132,7 @@ function sanitizeStatus(id, raw, supportedScopes) {
 module.exports = function registerConnectorController({
   ipcMain,
   connectorRegistry = null,
+  sessionState = null,
   secAudit = () => {},
 } = {}) {
   if (!ipcMain || typeof ipcMain.handle !== 'function') {
@@ -213,8 +215,16 @@ module.exports = function registerConnectorController({
       }
 
       const scopeDetail = scopeMode !== null ? ` scopes=${scopes.length}` : '';
+      if (sessionState && typeof sessionState.state === 'string' && !isChannelAllowed(channel, sessionState.state)) {
+        audit(auditAction, `provider=${provider.id} code=SESSION_LOCKED`, 'DENY');
+        return { ok: false, errorCode: 'SESSION_LOCKED', code: 'SESSION_LOCKED', error: 'JARVIS is locked.' };
+      }
       try {
-        const result = await invoke(connector, scopes);
+        const result = await invoke(connector, scopes, provider.id);
+        if (result && result.code === 'SESSION_LOCKED') {
+          audit(auditAction, `provider=${provider.id} code=SESSION_LOCKED`, 'DENY');
+          return { ok: false, errorCode: 'SESSION_LOCKED', code: 'SESSION_LOCKED', error: 'JARVIS is locked.' };
+        }
         if (result && result.ok === false) {
           audit(auditAction, `provider=${provider.id} code=${errorCode}`, 'ERROR');
           return fail(errorCode, errorMessage);
@@ -239,7 +249,7 @@ module.exports = function registerConnectorController({
     auditAction: 'CONNECTOR_CONNECT',
     errorCode: 'connect-failed',
     errorMessage: 'Could not connect this account. Please try again.',
-    invoke: (connector, scopes) => connector.connect({ scopes }),
+    invoke: (connector, scopes) => connector.connect(scopes.length > 0 ? { scopes } : {}),
   });
 
   registerMutation('connectors-disconnect', {
@@ -256,11 +266,22 @@ module.exports = function registerConnectorController({
     auditAction: 'CONNECTOR_UPGRADE_SCOPES',
     errorCode: 'scope-upgrade-failed',
     errorMessage: 'Could not update connector permissions. Please try again.',
-    invoke: (connector, scopes) => (
-      typeof connector.upgradeScopes === 'function'
-        ? connector.upgradeScopes({ scopes })
-        : connector.connect({ scopes })
-    ),
+    invoke: async (connector, scopes, providerId) => {
+      if (typeof connector.upgradeScopes === 'function') {
+        return connector.upgradeScopes({ scopes });
+      }
+      // Fallback connect() may replace grants; merge with currently granted scopes first.
+      const current = await readProviderSummary(providerId);
+      if (current.errorCode) {
+        throw new Error('Could not read existing connector scopes');
+      }
+      if (sessionState && typeof sessionState.state === 'string' && !isChannelAllowed('connectors-upgrade-scopes', sessionState.state)) {
+        return { ok: false, code: 'SESSION_LOCKED' };
+      }
+      const existing = current.connected && Array.isArray(current.scopes) ? current.scopes : [];
+      const merged = [...new Set([...existing, ...scopes])];
+      return connector.connect({ scopes: merged });
+    },
   });
 
   ipcMain.handle('connectors-last-sync', async (_event, rawPayload) => {

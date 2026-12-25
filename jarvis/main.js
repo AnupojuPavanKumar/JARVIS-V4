@@ -1047,7 +1047,7 @@ async function registerControllersAndScheduler() {
     vaultBackend: integrationVaultBackend,
     secAudit,
   });
-  registerConnectorController({ ipcMain, connectorRegistry: null, secAudit });
+  registerConnectorController({ ipcMain, connectorRegistry: null, sessionState, secAudit });
 
   if (process.env.JARVIS_DOCUMENTS_ENABLED !== '0') {
     try {

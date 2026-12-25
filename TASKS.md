@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09`, `E2-05` (`d12bda9`), and `E2-06` (uncommitted) are `REVIEW`. Next up: review/commit `E2-06`, then **`E2-07`** (Connector audit events).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09` and `E2-05` (`d12bda9`) are `REVIEW`. `E2-06` (`5ab406a`) is `BLOCKED` on `E3`–`E5` real providers for app wiring (`connectorRegistry: null` in `main.js`). Next up: complete `E2-05` review and mark `E2-05` `DONE` before starting **`E2-07`** (Connector audit events).
 
 ---
 
@@ -941,7 +941,7 @@ Implement `google-auth.js`: authorization URL, PKCE verifier/challenge, state, l
 - [x] State mismatch, timeout, denial, and port conflict are handled.
 - [x] Authorization codes and tokens never appear in logs.
 - [x] The listener closes on success, failure, and cancel.
-- [x] The flow works on Windows, macOS, and Linux *(verified in CI run `51624709171`, 6/6 green)*.
+- [x] The offline fake-server OAuth flow works on Windows, macOS, and Linux *(verified in CI run `51624709171`, 6/6 green; live Google OAuth not yet tested)*.
 
 **Tests:** fake HTTP server and fake browser; state mismatch; timeout; denial; replay.
 **Security:** bind to loopback only; validate `state`; do not trust the callback origin beyond the bound socket.
@@ -992,12 +992,14 @@ Register connector tools with the existing tool registry: `read` risk for list/g
 **Security:** no tool can bypass the registry or call Google directly from the renderer.
 
 #### E2-06 — Connector IPC and UI state
-**P1 · REVIEW · depends: E2-05**
+**P1 · BLOCKED · depends: E2-05**
 
 Add IPC handlers for connect, status, disconnect, scope upgrade, and last sync. Return only account metadata and summaries. Validate sender and origin with the existing IPC guard.
 
+**Blocker:** `jarvis/main.js` intentionally passes `connectorRegistry: null` until Epics `E3`–`E5` replace the `gmail`/`calendar` stubs with real providers. Smallest unblock: wire the initialized `ConnectorRegistry` into `registerConnectorController` once real providers exist and verify connect/status/disconnect through preload.
+
 **Done when:**
-- [x] The renderer can connect, see status, and disconnect.
+- [ ] The renderer can connect, see status, and disconnect *(IPC handlers and preload bridge are complete and unit-tested at `5ab406a`; app wiring stays `connectorRegistry: null` until `E3`–`E5`)*.
 - [x] The renderer never receives tokens or raw API payloads.
 - [x] Locked sessions cannot read connector data.
 - [x] Errors are user-readable and do not leak internals.
@@ -1485,7 +1487,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E2-03 | Token vault and lifecycle | P1 | DONE | E2-02, E1-04 |
 | E2-04 | Google HTTP client | P1 | DONE | E2-01 |
 | E2-05 | Policy, taint, tool registration | P1 | REVIEW | E2-01 |
-| E2-06 | Connector IPC and UI state | P1 | REVIEW | E2-05 |
+| E2-06 | Connector IPC and UI state | P1 | BLOCKED | E2-05 |
 | E2-07 | Connector audit events | P1 | TODO | E2-05 |
 | E3-01 | Gmail list and search | P1 | TODO | E2-05 |
 | E3-02 | Gmail message parsing | P1 | TODO | E3-01 |
