@@ -590,8 +590,15 @@ window.AgentClient = (() => {
 
     const active = currentTaskId && views.get(currentTaskId);
     if (active && active.task && !isTerminal(active.task.status)) {
-      toast('A durable agent task is already running. Cancel it before starting another.', 'info');
-      return { ok: false, error: 'A task is already active' };
+      // Refresh from main before refusing; the terminal push event may still be in flight.
+      const fresh = typeof window.jarvis.agentTaskGet === 'function'
+        ? await window.jarvis.agentTaskGet(currentTaskId).catch(() => null)
+        : null;
+      if (fresh && fresh.ok && fresh.task) renderSnapshot(active, fresh.task);
+      if (active.task && !isTerminal(active.task.status)) {
+        toast('A durable agent task is already running. Cancel it before starting another.', 'info');
+        return { ok: false, error: 'A task is already active' };
+      }
     }
 
     const project = options.projectContext && typeof options.projectContext === 'object'

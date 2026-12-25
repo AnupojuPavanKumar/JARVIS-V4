@@ -201,12 +201,14 @@ async function reloadRenderer(win) {
 
 async function startTask(win, goal) {
   return win.webContents.executeJavaScript(`(async () => {
+    const previousId = window.AgentClient.getCurrentTaskId();
     window.state.deepWorkEnabled = true;
     window.state.ollamaOnline = true;
     await window.sendMessage(${JSON.stringify(goal)});
     const id = window.AgentClient.getCurrentTaskId();
-    const result = id ? await window.jarvis.agentTaskGet(id) : null;
-    return { ok: Boolean(id && result && result.ok), task: result && result.task };
+    if (!id || id === previousId) return { ok: false, error: 'task did not start', previousId, id };
+    const result = await window.jarvis.agentTaskGet(id);
+    return { ok: Boolean(result && result.ok), task: result && result.task };
   })()`);
 }
 
