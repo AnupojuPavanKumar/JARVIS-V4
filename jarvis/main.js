@@ -974,6 +974,7 @@ const registerAIController = require('./backend/controllers/AIController');
 const registerAmbientController = require('./backend/controllers/AmbientController');
 const registerBrowserController = require('./backend/controllers/BrowserController');
 const registerIntegrationController = require('./backend/controllers/IntegrationController');
+const registerConnectorController = require('./backend/controllers/ConnectorController');
 const registerDocumentController = require('./backend/controllers/DocumentController');
 const registerFaceController = require('./backend/controllers/FaceController');
 const registerFileController = require('./backend/controllers/FileController');
@@ -1046,6 +1047,7 @@ async function registerControllersAndScheduler() {
     vaultBackend: integrationVaultBackend,
     secAudit,
   });
+  registerConnectorController({ ipcMain, connectorRegistry: null, secAudit });
 
   if (process.env.JARVIS_DOCUMENTS_ENABLED !== '0') {
     try {

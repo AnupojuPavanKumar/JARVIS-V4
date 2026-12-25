@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09` and `E2-05` (uncommitted) are `REVIEW`. Next up: review/commit `E2-05`, then **`E2-06`** (Connector IPC and UI state).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09`, `E2-05` (`d12bda9`), and `E2-06` (uncommitted) are `REVIEW`. Next up: review/commit `E2-06`, then **`E2-07`** (Connector audit events).
 
 ---
 
@@ -992,15 +992,15 @@ Register connector tools with the existing tool registry: `read` risk for list/g
 **Security:** no tool can bypass the registry or call Google directly from the renderer.
 
 #### E2-06 — Connector IPC and UI state
-**P1 · TODO · depends: E2-05**
+**P1 · REVIEW · depends: E2-05**
 
 Add IPC handlers for connect, status, disconnect, scope upgrade, and last sync. Return only account metadata and summaries. Validate sender and origin with the existing IPC guard.
 
 **Done when:**
-- [ ] The renderer can connect, see status, and disconnect.
-- [ ] The renderer never receives tokens or raw API payloads.
-- [ ] Locked sessions cannot read connector data.
-- [ ] Errors are user-readable and do not leak internals.
+- [x] The renderer can connect, see status, and disconnect.
+- [x] The renderer never receives tokens or raw API payloads.
+- [x] Locked sessions cannot read connector data.
+- [x] Errors are user-readable and do not leak internals.
 
 **Tests:** IPC guard tests; locked-session tests; payload-shape tests.
 **Security:** allowlist channels; validate every argument.
@@ -1485,7 +1485,7 @@ Update this table whenever a card changes status. The card body is authoritative
 | E2-03 | Token vault and lifecycle | P1 | DONE | E2-02, E1-04 |
 | E2-04 | Google HTTP client | P1 | DONE | E2-01 |
 | E2-05 | Policy, taint, tool registration | P1 | REVIEW | E2-01 |
-| E2-06 | Connector IPC and UI state | P1 | TODO | E2-05 |
+| E2-06 | Connector IPC and UI state | P1 | REVIEW | E2-05 |
 | E2-07 | Connector audit events | P1 | TODO | E2-05 |
 | E3-01 | Gmail list and search | P1 | TODO | E2-05 |
 | E3-02 | Gmail message parsing | P1 | TODO | E3-01 |
@@ -2082,6 +2082,25 @@ Append new entries at the bottom. Never rewrite history.
   - Wiring `gmail`/`calendar` tools into `AgentController.js` (deferred until `E3`–`E5` replace stubs; avoids colliding with fixture `calendar_create_event` in `integration-tools.js`).
   - macOS/Linux CI runs for `E2-05` (not committed/pushed yet).
 - **Next:** Review/commit `E2-05`, then start `E2-06` (Connector IPC and UI state).
+- **Blocked:** None.
+
+### 2026-12-25 — E2-06 Connector IPC and UI state (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** pending (working tree on top of `d12bda9`)
+- **Did:**
+  - Added `jarvis/backend/controllers/ConnectorController.js` registering 5 `PRIVILEGED` invoke channels (`connectors-status`, `connectors-connect`, `connectors-disconnect`, `connectors-upgrade-scopes`, `connectors-last-sync`) with strict plain-object key allowlists, provider/scope validation against `PROVIDER_ID_RE` and `connector.scopes()`, explicit redacted response field allowlists (never returning tokens, headers, raw bodies, or internal errors/stacks), fixed user-readable errors, and redacted audit details.
+  - Added all 5 channels to `IPC_POLICY` under `PRIVILEGED` in `jarvis/backend/security/ipc-session-policy.js`.
+  - Exposed matching named bridges (`connectorsStatus`, `connectorsConnect`, `connectorsDisconnect`, `connectorsUpgradeScopes`, `connectorsLastSync`) in `jarvis/preload.js`.
+  - Wired `registerConnectorController({ ipcMain, connectorRegistry: null, secAudit })` in `jarvis/main.js` (fails closed until `E3`–`E5` configure real connectors) and in `jarvis/tests/ipc-wiring-contract.test.js`.
+  - Added `jarvis/tests/connector-controller.test.js` covering `ipcGuard` locked/untrusted-sender denial, full connect/status/upgrade-scopes/last-sync/disconnect redacted payload flow, payload/scope validation, error redaction, and disabled mode.
+- **Verified:**
+  - `Set-Location jarvis; npm test` on Windows: `650` tests, `649` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in), including `ipc-wiring-contract.test.js` (1:1 parity, locked-session denial, null-payload check) and `preload-surface.test.js`.
+  - `/ponytail-review` fixes applied: failed scope validation closed when `connector.scopes()` returns empty/throws, collapsed connect/disconnect/upgrade-scopes into `registerMutation()` and returned `ok: false` with `WARN` audit on post-mutation `status-unavailable`, required parseable timestamps in `normalizeLastSync()`, and added regression assertions for `throwScopes`, `throwDisconnect`, post-mutation status failure, non-date `lastSync`, explicit `upgradeScopes()`, and disabled `connectors-connect`.
+- **Not verified:**
+  - Settings UI controls for real connectors (deferred to Epic `E7`, where connector management UI lives; fixture integrations remain active).
+  - macOS/Linux CI runs for `E2-05`/`E2-06` (not pushed yet).
+- **Next:** Review/commit `E2-06`, then start `E2-07` (Connector audit events).
 - **Blocked:** None.
 
 ### Session entry template

@@ -197,6 +197,13 @@ contextBridge.exposeInMainWorld('jarvis', {
   integrationsDeleteData:   (payload) => ipcRenderer.invoke('integrations-delete-data', payload),
   integrationsActivity:     (payload) => ipcRenderer.invoke('integrations-activity', payload),
 
+  // ─── Real Connectors (E2-06) ───────────────────────────────────
+  connectorsStatus:        (payload) => ipcRenderer.invoke('connectors-status', payload),
+  connectorsConnect:       (payload) => ipcRenderer.invoke('connectors-connect', payload),
+  connectorsDisconnect:    (payload) => ipcRenderer.invoke('connectors-disconnect', payload),
+  connectorsUpgradeScopes: (payload) => ipcRenderer.invoke('connectors-upgrade-scopes', payload),
+  connectorsLastSync:      (payload) => ipcRenderer.invoke('connectors-last-sync', payload),
+
   // â”€â”€â”€ Local Document Index â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   documentsStatus:       () => ipcRenderer.invoke('documents-status'),
   documentsPickFolder:   () => ipcRenderer.invoke('documents-pick-folder'),

@@ -156,6 +156,11 @@ const IPC_POLICY = Object.freeze({
   'integrations-revoke': entry(PRIVILEGED, { kind: 'invoke' }),
   'integrations-delete-data': entry(PRIVILEGED, { kind: 'invoke' }),
   'integrations-activity': entry(PRIVILEGED, { kind: 'invoke' }),
+  'connectors-status': entry(PRIVILEGED, { kind: 'invoke', readOnly: true }),
+  'connectors-connect': entry(PRIVILEGED, { kind: 'invoke' }),
+  'connectors-disconnect': entry(PRIVILEGED, { kind: 'invoke' }),
+  'connectors-upgrade-scopes': entry(PRIVILEGED, { kind: 'invoke' }),
+  'connectors-last-sync': entry(PRIVILEGED, { kind: 'invoke', readOnly: true }),
 
   // Document index.
   'documents-status': entry(PRIVILEGED, { kind: 'invoke' }),

@@ -19,6 +19,7 @@ const registerDocumentController = require('../backend/controllers/DocumentContr
 const registerFaceController = require('../backend/controllers/FaceController');
 const registerFileController = require('../backend/controllers/FileController');
 const registerIntegrationController = require('../backend/controllers/IntegrationController');
+const registerConnectorController = require('../backend/controllers/ConnectorController');
 const registerKnowledgeController = require('../backend/controllers/KnowledgeController');
 const registerMemoryController = require('../backend/controllers/MemoryController');
 const registerSchedulerController = require('../backend/controllers/SchedulerController');
@@ -203,6 +204,7 @@ function createHarness() {
     auditStatus: () => ({ durable: true }),
   });
   registerIntegrationController({ ipcMain, integrationService: null, secAudit });
+  registerConnectorController({ ipcMain, connectorRegistry: null, secAudit });
   registerKnowledgeController({ ipcMain, app, paths, secAudit, secCheckRate });
   registerMemoryController({
     ipcMain,
