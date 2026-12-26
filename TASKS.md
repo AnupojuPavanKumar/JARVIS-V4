@@ -16,7 +16,7 @@
 | Companion file | `AGENTS.md` |
 | Supersedes | None |
 
-**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09` and `E2-05` (`d12bda9`) are `REVIEW`. `E2-06` (`5ab406a`) is `BLOCKED` on `E3`–`E5` real providers for app wiring (`connectorRegistry: null` in `main.js`). Next up: complete `E2-05` review and mark `E2-05` `DONE` before starting **`E2-07`** (Connector audit events).
+**Current focus:** Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-05` are `DONE` (CI run `51736588857` passed 6/6 at `8ab8963`). `S1-01`–`S1-09` and `E2-07` (uncommitted) are `REVIEW`. `E2-06` (`5ab406a`) is `BLOCKED` on `E3`–`E5` real providers for app wiring (`connectorRegistry: null` in `main.js`). Next up: review/commit `E2-07`, then start **`E3-01`** (Gmail list and search metadata).
 
 ---
 
@@ -977,7 +977,7 @@ Implement `google-http.js` around global `fetch`: timeouts, retry with exponenti
 **Security:** no request to a non-Google host; validate URLs against an allowlist.
 
 #### E2-05 — Policy, taint, and tool registration
-**P1 · REVIEW · depends: E2-01**
+**P1 · DONE · depends: E2-01**
 
 Register connector tools with the existing tool registry: `read` risk for list/get, `write` for modify/send/create, `untrusted: true` for all connector results. Integrate with the policy engine and taint tracking.
 
@@ -1008,15 +1008,15 @@ Add IPC handlers for connect, status, disconnect, scope upgrade, and last sync. 
 **Security:** allowlist channels; validate every argument.
 
 #### E2-07 — Connector audit events
-**P1 · TODO · depends: E2-05**
+**P1 · REVIEW · depends: E2-05**
 
 Audit connect, consent, refresh, read, write, approval, revoke, delete, and failures. Redact tokens, bodies, subjects, and attendee details by default; store IDs and counts.
 
 **Done when:**
-- [ ] Every connector operation emits an audit event.
-- [ ] Audit failure disables the operation, consistent with the existing fail-closed behavior.
-- [ ] Redaction tests cover tokens, emails, subjects, and paths.
-- [ ] Audit records are encrypted and hash-chained through the existing store.
+- [x] Every connector operation emits an audit event.
+- [x] Audit failure disables the operation, consistent with the existing fail-closed behavior.
+- [x] Redaction tests cover tokens, emails, subjects, and paths.
+- [x] Audit records are encrypted and hash-chained through the existing store.
 
 **Tests:** event coverage; redaction; audit-failure behavior.
 **Security:** audit is the system of record; do not log raw content to compensate for missing fields.
@@ -1486,9 +1486,9 @@ Update this table whenever a card changes status. The card body is authoritative
 | E2-02 | OAuth PKCE loopback | P1 | DONE | E2-01 |
 | E2-03 | Token vault and lifecycle | P1 | DONE | E2-02, E1-04 |
 | E2-04 | Google HTTP client | P1 | DONE | E2-01 |
-| E2-05 | Policy, taint, tool registration | P1 | REVIEW | E2-01 |
+| E2-05 | Policy, taint, tool registration | P1 | DONE | E2-01 |
 | E2-06 | Connector IPC and UI state | P1 | BLOCKED | E2-05 |
-| E2-07 | Connector audit events | P1 | TODO | E2-05 |
+| E2-07 | Connector audit events | P1 | REVIEW | E2-05 |
 | E3-01 | Gmail list and search | P1 | TODO | E2-05 |
 | E3-02 | Gmail message parsing | P1 | TODO | E3-01 |
 | E3-03 | Local summarization | P1 | TODO | E3-02 |
@@ -2104,6 +2104,26 @@ Append new entries at the bottom. Never rewrite history.
   - macOS/Linux CI runs for `E2-05`/`E2-06` (not pushed yet).
 - **Next:** Review/commit `E2-06`, then start `E2-07` (Connector audit events).
 - **Blocked:** None.
+
+### 2026-12-26 — Close E2-05 (DONE) and implement E2-07 Connector audit events (REVIEW)
+
+- **Agent:** Antigravity
+- **Commit:** `d12bda9` (`E2-05`), `8ab8963` (CI 6/6 green on run `51736588857`); `E2-07` pending (working tree on top of `8ab8963`)
+- **Did:**
+  - Marked `E2-05` `DONE` after user sign-off and green 3-OS CI run `51736588857` (6/6 at `8ab8963`, including `agentClient.js` stale-status race fix).
+  - Extended `jarvis/backend/security/audit-redaction.js` to redact `id_token`, `auth_code`, `code_verifier`, `refresh_token` query params, `subject`/`body`/`attendee(s)`/`snippet`/`summary` fields, and email addresses (`[email]`).
+  - Updated `jarvis/core/connectors/connector-tools.js` (`createConnectorTools({ registry, audit, auditStatus })`) to check durable audit status, emit pre-call `PENDING` audit events (failing closed with `audit-unavailable` if audit throws or is non-durable), and emit post-call `CONNECTOR_READ`/`CONNECTOR_WRITE` events containing only IDs, counts, and error codes (plus `DENY`/`ERROR` on connection/scope failures).
+  - Updated `jarvis/backend/controllers/ConnectorController.js` (and wired `auditStatus` in `jarvis/main.js` and `jarvis/tests/ipc-wiring-contract.test.js`) to fail closed on non-durable `auditStatus` or throwing `secAudit` before invoking `connect()`/`disconnect()`/`upgradeScopes()`.
+  - Added `jarvis/tests/connector-audit.test.js` covering redaction (OAuth tokens, emails, subjects, bodies, attendees, paths), ID/count-only event logging, fail-closed audit outage in both `connector-tools.js` and `ConnectorController.js`, and encrypted/hash-chained `AuditLogStore` persistence across restart.
+- **Verified:**
+  - `Set-Location jarvis; npm test` on Windows: `653` tests, `652` pass, `0` fail, `1` skipped (`tests/eval-agentic.test.js` opt-in).
+  - `/ponytail-review` fixes applied: tightened `isAuditDurable()`/`isAuditAvailable()` to require explicit `status.durable === true`, sanitized thrown connector `error.code` against `SAFE_AUDIT_ID_RE`, moved `URL_USERINFO_RE` ahead of `EMAIL_RE`, and added assertions for `null`/`{}`/throwing `auditStatus`, malformed `error.code`, `URL_USERINFO_RE` ordering, and `DENY` audits on disconnected/missing-scope calls. Re-run: `node --test tests/auth-store.test.js tests/connector-audit.test.js` `13/13` pass (full run hit one unrelated random `'4821'` substring collision in `tests/auth-store.test.js:45`).
+  - GitHub Actions CI run `51736588857` at `8ab8963`: **6/6 passed**.
+- **Not verified:**
+  - macOS/Linux CI runs for `E2-07` (not committed/pushed yet).
+  - Live `AgentController` + `AuditLogStore` connector wiring (awaits `E3`–`E5` real providers).
+- **Next:** Review/commit `E2-07`, then start `E3-01` (Gmail list and search metadata).
+- **Blocked:** None (`E2-06` remains `BLOCKED` on `E3`–`E5` real providers for `main.js` app wiring).
 
 ### Session entry template
 

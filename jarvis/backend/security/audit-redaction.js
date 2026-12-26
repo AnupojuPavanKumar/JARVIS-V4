@@ -27,11 +27,13 @@ const AUTH_ACTIONS = new Set([
 ]);
 
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-const SECRET_ASSIGNMENT_RE = /\b(password|passwd|pwd|token|secret|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|client[_-]?secret)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi;
+const SECRET_ASSIGNMENT_RE = /\b(password|passwd|pwd|token|secret|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|auth[_-]?code|code[_-]?verifier)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi;
 const AUTHORIZATION_RE = /\b(authorization)\s*[:=]\s*(?:bearer\s+)?[^\s,;]+/gi;
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const URL_USERINFO_RE = /(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi;
-const URL_SECRET_QUERY_RE = /([?&](?:token|key|secret|password|api[_-]?key|apikey|access[_-]?token)=)([^&\s#]+)/gi;
+const URL_SECRET_QUERY_RE = /([?&](?:token|key|secret|password|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|code)=)([^&\s#]+)/gi;
+const CONTENT_FIELD_RE = /\b(subject|body|attendees?|snippet|summary)\s*[:=]\s*("[^"]*"|'[^']*'|[^\r\n,;|]+)/gi;
+const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -77,7 +79,9 @@ function createAuditRedactor({
     text = text.replace(AUTHORIZATION_RE, '$1=[redacted]');
     text = text.replace(BEARER_RE, 'Bearer [redacted]');
     text = text.replace(SECRET_ASSIGNMENT_RE, (_match, key) => `${key}=[redacted]`);
+    text = text.replace(CONTENT_FIELD_RE, (_match, key) => `${key}=[redacted]`);
     text = text.replace(URL_USERINFO_RE, '$1[redacted]@');
+    text = text.replace(EMAIL_RE, '[email]');
     text = text.replace(URL_SECRET_QUERY_RE, '$1[redacted]');
 
     for (const replacement of pathReplacements) {

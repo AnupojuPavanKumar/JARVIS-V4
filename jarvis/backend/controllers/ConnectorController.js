@@ -133,6 +133,7 @@ module.exports = function registerConnectorController({
   ipcMain,
   connectorRegistry = null,
   sessionState = null,
+  auditStatus = null,
   secAudit = () => {},
 } = {}) {
   if (!ipcMain || typeof ipcMain.handle !== 'function') {
@@ -140,7 +141,17 @@ module.exports = function registerConnectorController({
   }
 
   function audit(action, detail, verdict) {
-    try { secAudit(action, detail, verdict); } catch { /* audit must not break IPC */ }
+    try { secAudit(action, detail, verdict); } catch { /* post-call audit must not break IPC */ }
+  }
+
+  function isAuditAvailable() {
+    if (typeof auditStatus !== 'function') return true;
+    try {
+      const status = auditStatus();
+      return Boolean(status && status.durable === true);
+    } catch {
+      return false;
+    }
   }
 
   async function readProviderSummary(id) {
@@ -215,9 +226,18 @@ module.exports = function registerConnectorController({
       }
 
       const scopeDetail = scopeMode !== null ? ` scopes=${scopes.length}` : '';
+      if (!isAuditAvailable()) {
+        return fail('audit-unavailable', 'Connector actions are disabled while durable audit logging is unavailable.');
+      }
       if (sessionState && typeof sessionState.state === 'string' && !isChannelAllowed(channel, sessionState.state)) {
         audit(auditAction, `provider=${provider.id} code=SESSION_LOCKED`, 'DENY');
         return { ok: false, errorCode: 'SESSION_LOCKED', code: 'SESSION_LOCKED', error: 'JARVIS is locked.' };
+      }
+      // Fail closed before invoking the connector if auditing cannot record the start event.
+      try {
+        secAudit(auditAction, `provider=${provider.id} phase=start${scopeDetail}`, 'PENDING');
+      } catch {
+        return fail('audit-unavailable', 'Connector actions are disabled while durable audit logging is unavailable.');
       }
       try {
         const result = await invoke(connector, scopes, provider.id);

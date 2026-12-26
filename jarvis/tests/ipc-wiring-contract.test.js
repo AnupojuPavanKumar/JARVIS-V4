@@ -204,7 +204,13 @@ function createHarness() {
     auditStatus: () => ({ durable: true }),
   });
   registerIntegrationController({ ipcMain, integrationService: null, secAudit });
-  registerConnectorController({ ipcMain, connectorRegistry: null, sessionState, secAudit });
+  registerConnectorController({
+    ipcMain,
+    connectorRegistry: null,
+    sessionState,
+    auditStatus: () => ({ durable: true }),
+    secAudit,
+  });
   registerKnowledgeController({ ipcMain, app, paths, secAudit, secCheckRate });
   registerMemoryController({
     ipcMain,

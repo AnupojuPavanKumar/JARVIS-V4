@@ -114,6 +114,6 @@ Blocked:
 
 ## Current focus
 
-**Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-04` are `DONE` (CI run `51624709171` passed 6/6 at `7810220`). `S1-01`–`S1-09` and `E2-05` (`d12bda9`) are `REVIEW`. `E2-06` (`5ab406a`) is `BLOCKED` on `E3`–`E5` real providers for app wiring.** Next up: review `E2-05` and mark it `DONE` before starting `E2-07`.
+**Epic `E0` (`E0-01`–`E0-09`), Epic `E1` (`E1-01`–`E1-05`), and `E2-01`–`E2-05` are `DONE` (CI run `51736588857` passed 6/6 at `8ab8963`). `S1-01`–`S1-09` and `E2-07` (uncommitted) are `REVIEW`. `E2-06` (`5ab406a`) is `BLOCKED` on `E3`–`E5` real providers for app wiring.** Next up: review/commit `E2-07`, then start `E3-01`.
 
 If `TASKS.md` and this file disagree, `TASKS.md` wins. Fix this file in the same change.
